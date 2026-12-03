@@ -81,9 +81,9 @@ export function LiveVoiceButton({
     store: localPendingStore(pendingVoiceSaveKey(environmentId, threadId)),
     run: runEnvironmentSpeech,
   };
-  const startVoice = async (audio = beginLiveVoiceAudio()) => {
-    try {
-      await liveVoiceSession.start(
+  const startVoice = async (audio = beginLiveVoiceAudio()) =>
+    liveVoiceSession
+      .start(
         environmentId,
         threadId,
         liveVoiceDependencies({
@@ -92,11 +92,8 @@ export function LiveVoiceButton({
           prepareAudio: audio.prepare,
           createAudio: audio.createAudio,
         }),
-      );
-    } finally {
-      audio.close();
-    }
-  };
+      )
+      .finally(audio.close);
   const openVoice = async () => {
     if (starting || voiceRunning) return;
     setStarting(true);
