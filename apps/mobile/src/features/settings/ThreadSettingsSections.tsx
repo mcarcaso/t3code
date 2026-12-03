@@ -64,9 +64,17 @@ export function SettingsLabsRouteScreen() {
           description={gt`On a Mac, clone new worktrees from a checkout cached in the T3 home folder instead of writing every file. Uses Git’s normal checkout when it can’t. Turning it off deletes the cache.`}
         />
         <AgentFeedbackSection />
-        {environments.map((environment) => (
-          <LiveVoiceSettingsSection key={environment.environmentId} environment={environment} />
-        ))}
+        {environments.length > 0 && (
+          <SettingsSection>
+            {environments.map((environment) => (
+              <LiveVoiceSettingsSection
+                key={environment.environmentId}
+                environment={environment}
+                showEnvironment={environments.length > 1}
+              />
+            ))}
+          </SettingsSection>
+        )}
       </ScrollView>
     </SettingsScreen>
   );

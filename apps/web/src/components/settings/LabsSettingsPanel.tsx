@@ -50,24 +50,23 @@ export function LabsSettingsPanel() {
         <SimlockHostsRow />
         <FastWorktreeCheckoutRow />
         <AgentFeedbackRow />
+        <LiveVoiceRows />
       </SettingsSection>
-      <LiveVoiceSections />
     </SettingsPageContainer>
   );
 }
 
-/** Voice mode's settings, one section per environment in scope. */
-function LiveVoiceSections() {
+function LiveVoiceRows() {
   const scope = useOptionalSettingsScope();
   const { environments } = useEnvironments();
-  return environments
-    .filter(
-      (environment) =>
-        !scope?.environment || environment.environmentId === scope.environment.environmentId,
-    )
-    .map((environment) => (
-      <LiveVoiceSettingsSection key={environment.environmentId} environment={environment} />
-    ));
+  const selected = scope?.environments ?? environments;
+  return selected.map((environment) => (
+    <LiveVoiceSettingsSection
+      key={environment.environmentId}
+      environment={environment}
+      showEnvironment={selected.length > 1}
+    />
+  ));
 }
 
 function BoringSidebarRow() {

@@ -38,8 +38,10 @@ const ENGINE_IDS = Object.keys(LIVE_VOICE_ENGINES) as LiveVoiceEngineId[];
 
 export function LiveVoiceSettingsSection({
   environment,
+  showEnvironment = false,
 }: {
   environment: Pick<EnvironmentPresentation, "environmentId" | "label" | "serverConfig">;
+  showEnvironment?: boolean;
 }) {
   const { environmentId, label } = environment;
   const gt = useGT();
@@ -97,17 +99,21 @@ export function LiveVoiceSettingsSection({
       setMessage(msg("Could not load live voice settings."));
     }
   };
+  const title = showEnvironment ? gt`Voice mode · ${{ label }}` : gt`Voice mode`;
+  const rowId = `live-voice-${environmentId}`;
   if (!configuration)
     return (
-      <SettingsSection title={gt`Voice mode · ${{ label }}`}>
-        <p>
-          {message
+      <SettingsRow
+        id={rowId}
+        title={title}
+        description={
+          message
             ? messages(message)
             : prepared
               ? gt`Loading…`
-              : gt`Connect this environment to configure live voice.`}
-        </p>
-      </SettingsSection>
+              : gt`Connect this environment to configure live voice.`
+        }
+      />
     );
   const { configured, preferences } = configuration;
   const enabled = environment.serverConfig?.settings.liveVoiceEnabled ?? configuration.enabled;
@@ -144,15 +150,16 @@ export function LiveVoiceSettingsSection({
   };
   return (
     <>
-      <SettingsSection title={label} id={`live-voice-${environmentId}`}>
-        <SettingsRow
-          title={gt`Voice mode`}
-          description={
-            configured
-              ? gt`Talk to a voice assistant while your coding agent works.`
-              : gt`Add a voice provider to enable voice mode.`
-          }
-          status={
+      <SettingsRow
+        id={rowId}
+        title={title}
+        description={
+          configured
+            ? gt`Talk to a voice assistant while your coding agent works.`
+            : gt`Add a voice provider to enable voice mode.`
+        }
+        status={
+          <>
             <Button
               size="xs"
               variant="link"
@@ -161,18 +168,18 @@ export function LiveVoiceSettingsSection({
             >
               {configured ? gt`Voice settings` : gt`Set up voice mode`}
             </Button>
-          }
-          control={
-            <Switch
-              aria-label={gt`Voice mode`}
-              checked={configured && enabled}
-              disabled={disabled || !configured || settingEnabled}
-              onCheckedChange={(next) => void changeEnabled(next)}
-            />
-          }
-        />
-        {message && !showSettings && <p role="status">{messages(message)}</p>}
-      </SettingsSection>
+            {message && !showSettings && <span role="status">{messages(message)}</span>}
+          </>
+        }
+        control={
+          <Switch
+            aria-label={title}
+            checked={configured && enabled}
+            disabled={disabled || !configured || settingEnabled}
+            onCheckedChange={(next) => void changeEnabled(next)}
+          />
+        }
+      />
       <Dialog open={showSettings} onOpenChange={setShowSettings}>
         <DialogPopup className="max-w-2xl">
           <DialogHeader>

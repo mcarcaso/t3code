@@ -34,8 +34,10 @@ const ENGINE_IDS = Object.keys(LIVE_VOICE_ENGINES) as LiveVoiceEngineId[];
 
 export function LiveVoiceSettingsSection({
   environment,
+  showEnvironment = false,
 }: {
   environment: EnvironmentPresentation;
+  showEnvironment?: boolean;
 }) {
   const { environmentId, label } = environment;
   const gt = useGT();
@@ -93,17 +95,19 @@ export function LiveVoiceSettingsSection({
       setMessage(msg("Could not load live voice settings."));
     }
   };
+  const title = showEnvironment ? gt`Voice mode · ${{ label }}` : gt`Voice mode`;
   if (!configuration)
     return (
-      <SettingsSection title={gt`Voice mode · ${{ label }}`}>
-        <Text className="px-4 py-3">
-          {message
+      <ListRowLayout
+        label={title}
+        description={
+          message
             ? messages(message)
             : prepared
               ? gt`Loading…`
-              : gt`Connect this environment to configure live voice.`}
-        </Text>
-      </SettingsSection>
+              : gt`Connect this environment to configure live voice.`
+        }
+      />
     );
   const { configured, preferences } = configuration;
   const enabled = environment.serverConfig?.settings.liveVoiceEnabled ?? configuration.enabled;
@@ -143,38 +147,36 @@ export function LiveVoiceSettingsSection({
   };
   return (
     <>
-      <SettingsSection title={label}>
-        <ListRowLayout
-          label={gt`Voice mode`}
-          description={
-            configured
-              ? gt`Talk to a voice assistant while your coding agent works.`
-              : gt`Add a voice provider to enable voice mode.`
-          }
-          meta={
-            <Pressable
-              accessibilityRole="button"
-              disabled={!canWrite}
-              onPress={() => (configured ? setShowSettings(true) : setEditor("key"))}
-            >
-              <Text className="text-accent underline">
-                {configured ? gt`Voice settings` : gt`Set up voice mode`}
-              </Text>
-            </Pressable>
-          }
-          accessory={
-            <ThemedSwitch
-              accessibilityLabel={gt`Voice mode`}
-              disabled={disabled || !configured || settingEnabled}
-              value={configured && enabled}
-              onValueChange={(next) => void changeEnabled(next)}
-            />
-          }
-        />
-        {message && !editor && !showSettings && (
-          <Text accessibilityRole="alert">{messages(message)}</Text>
-        )}
-      </SettingsSection>
+      <ListRowLayout
+        label={title}
+        description={
+          configured
+            ? gt`Talk to a voice assistant while your coding agent works.`
+            : gt`Add a voice provider to enable voice mode.`
+        }
+        meta={
+          <Pressable
+            accessibilityRole="button"
+            disabled={!canWrite}
+            onPress={() => (configured ? setShowSettings(true) : setEditor("key"))}
+          >
+            <Text className="text-accent underline">
+              {configured ? gt`Voice settings` : gt`Set up voice mode`}
+            </Text>
+          </Pressable>
+        }
+        accessory={
+          <ThemedSwitch
+            accessibilityLabel={title}
+            disabled={disabled || !configured || settingEnabled}
+            value={configured && enabled}
+            onValueChange={(next) => void changeEnabled(next)}
+          />
+        }
+      />
+      {message && !editor && !showSettings && (
+        <Text accessibilityRole="alert">{messages(message)}</Text>
+      )}
       {showSettings && editor === null && (
         <Sheet title={gt`Voice settings`} onClose={() => setShowSettings(false)}>
           <ScrollView contentContainerClassName="p-4">
