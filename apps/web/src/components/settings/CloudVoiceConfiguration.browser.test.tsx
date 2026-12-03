@@ -1,5 +1,5 @@
 import { PrimaryConnectionTarget } from "@t3tools/client-runtime/connection";
-import { EnvironmentId } from "@t3tools/contracts";
+import { DEFAULT_LIVE_VOICE_PREFERENCES, EnvironmentId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -8,6 +8,7 @@ import "~/index.css";
 import { chooseAudioDestination } from "../../speech/voiceConsent";
 import { useEnvironmentScope, usePreparedConnection } from "../../state/session";
 import { VoiceSettingsPanel } from "./VoiceSettingsPanel";
+import { LiveVoiceSettingsSection } from "./LiveVoiceSettingsSection";
 import { SettingsScopeProvider } from "./SettingsScopeContext";
 
 vi.mock(import("../../state/session"), { spy: true });
@@ -43,6 +44,8 @@ const grantKey = "t3code:voice-audio-grant:v1";
 async function withVoicePanel(
   route: (url: URL, request: RequestInfo | URL, init?: RequestInit) => Promise<Response> | null,
   body: (screen: Awaited<ReturnType<typeof render>>) => Promise<void>,
+  // Voice mode's settings live in Labs; rendering them beside the Voice page shows the shared key.
+  options: { withVoiceMode?: boolean } = {},
 ) {
   const target = new PrimaryConnectionTarget({
     environmentId: id,
@@ -71,6 +74,11 @@ async function withVoicePanel(
         async () => {
           await using screen = await render(
             <SettingsScopeProvider search={{}} onChange={() => {}}>
+              {options.withVoiceMode ? (
+                <LiveVoiceSettingsSection
+                  environment={{ environmentId: id, label: "Laptop", serverConfig: null }}
+                />
+              ) : null}
               <VoiceSettingsPanel />
             </SettingsScopeProvider>,
           );
@@ -170,6 +178,48 @@ it("keeps the active provider's grant when editing its key", async () => {
       expect(writes).toEqual([{ key: "replacement" }]);
       expect(window.localStorage.getItem(grantKey)).toBe(grant);
     },
+  );
+});
+
+it("saves the shared key from live voice without changing the dictation destination", async () => {
+  chooseAudioDestination({ kind: "environment", environmentId: id });
+  const grant = window.localStorage.getItem(grantKey);
+  const writes: unknown[] = [];
+  await withVoicePanel(
+    (url, request, init) => {
+      if (url.pathname === "/api/voice/live/configuration")
+        return Promise.resolve(
+          Response.json({
+            configured: writes.length > 0,
+            preferences: DEFAULT_LIVE_VOICE_PREFERENCES,
+          }),
+        );
+      if (url.pathname === "/api/voice/cloud/keys")
+        return Promise.resolve(Response.json({ openai: writes.length > 0, xai: false }));
+      if (url.pathname !== "/api/voice/cloud/openai/key") return null;
+      return new Request(request, init).json().then((body) => {
+        writes.push(body);
+        return new Response(null, { status: 204 });
+      });
+    },
+    async (screen) => {
+      await expect.element(screen.getByText("Not set", { exact: true })).toBeVisible();
+      await screen.getByRole("button", { name: "Manage key" }).click();
+      const dialog = page.getByRole("dialog");
+      await dialog.getByLabelText("OpenAI API key", { exact: true }).fill("live-key");
+      await expect
+        .element(dialog.getByRole("button", { name: "Save and enable" }))
+        .not.toBeInTheDocument();
+      await dialog.getByRole("button", { name: "Save key" }).click();
+      await expect.element(dialog).not.toBeInTheDocument();
+      await expect.element(screen.getByText("Saved", { exact: true })).toBeVisible();
+      expect(writes).toEqual([{ key: "live-key" }]);
+      expect(window.localStorage.getItem(grantKey)).toBe(grant);
+      await expect
+        .element(screen.getByRole("combobox", { name: "Transcribe with" }))
+        .toHaveTextContent("Laptop");
+    },
+    { withVoiceMode: true },
   );
 });
 

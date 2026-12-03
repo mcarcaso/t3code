@@ -31,6 +31,8 @@ import {
 } from "./useScopedSettings";
 import { useOptionalSettingsScope, useSettingsScope } from "./SettingsScopeContext";
 import { firstManagedDenial, usePrimaryManagedPolicy } from "~/state/managedPolicy";
+import { useEnvironments } from "~/state/environments";
+import { LiveVoiceSettingsSection } from "./LiveVoiceSettingsSection";
 
 /** Features still settling in. */
 export function LabsSettingsPanel() {
@@ -49,8 +51,23 @@ export function LabsSettingsPanel() {
         <FastWorktreeCheckoutRow />
         <AgentFeedbackRow />
       </SettingsSection>
+      <LiveVoiceSections />
     </SettingsPageContainer>
   );
+}
+
+/** Voice mode's settings, one section per environment in scope. */
+function LiveVoiceSections() {
+  const scope = useOptionalSettingsScope();
+  const { environments } = useEnvironments();
+  return environments
+    .filter(
+      (environment) =>
+        !scope?.environment || environment.environmentId === scope.environment.environmentId,
+    )
+    .map((environment) => (
+      <LiveVoiceSettingsSection key={environment.environmentId} environment={environment} />
+    ));
 }
 
 function BoringSidebarRow() {

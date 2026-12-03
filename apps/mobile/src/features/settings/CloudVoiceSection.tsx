@@ -176,12 +176,32 @@ function ModelPicker({
   );
 }
 
+/** Edits one provider's stored key without changing this device's dictation destination. */
+export function CloudVoiceKeySheet({
+  environment,
+  provider,
+  onClose,
+}: {
+  environment: EnvironmentPresentation;
+  provider: CloudSpeechProvider;
+  onClose: () => void;
+}) {
+  return (
+    <CloudChoices environment={environment} active={null} keyOnly={provider} onClose={onClose} />
+  );
+}
+
 /** A hairline above a row that has no `separated` prop of its own. */
 function Separated({ children }: { children: ReactNode }) {
   return <View className="border-t border-border-subtle">{children}</View>;
 }
 
-function CloudChoices({ environment, active, onClose }: Props & { onClose: () => void }) {
+function CloudChoices({
+  environment,
+  active,
+  keyOnly,
+  onClose,
+}: Props & { keyOnly?: CloudSpeechProvider; onClose: () => void }) {
   const gt = useGT();
   const messages = useMessages();
   const id = environment.environmentId;
@@ -190,22 +210,30 @@ function CloudChoices({ environment, active, onClose }: Props & { onClose: () =>
   const reload = useAtomRefresh(cloudVoiceKeysAtom(id));
   const canManage = useEnvironmentScope(id, AuthSettingsWriteScope);
   const canUseReferences = useEnvironmentScope(id, AuthProvidersManageScope);
-  const [editing, setEditing] = useState<{
-    provider: CloudSpeechProvider;
-    enable: boolean;
-  } | null>(null);
-  const catalogAtom = cloudVoiceModelsAtom(editing?.provider === "openrouter" ? id : null);
-  const models = useAtomValue(catalogAtom);
-  const reloadModels = useAtomRefresh(catalogAtom);
-  const [draft, setDraft] = useState("");
-  const [model, setModel] = useState("");
-  const [sourceId, setSourceId] = useState<SecretProviderId | null>(null);
   const sources =
     canUseReferences &&
     hasFeatureFlag(environment.serverConfig, "secretProviders") &&
     environment.serverConfig?.secretReferences
       ? configuredSecretSources(environment.serverConfig.settings.secretProviders, messages)
       : [];
+  const savedReference = (provider: CloudSpeechProvider) => {
+    const stored = environment.serverConfig?.settings.cloudSpeechCredentials?.[provider];
+    return isSecretReference(stored) &&
+      sources.some((candidate) => candidate.id === stored.provider)
+      ? stored
+      : null;
+  };
+  const [editing, setEditing] = useState<{
+    provider: CloudSpeechProvider;
+    enable: boolean;
+  } | null>(keyOnly ? { provider: keyOnly, enable: false } : null);
+  const catalogAtom = cloudVoiceModelsAtom(editing?.provider === "openrouter" ? id : null);
+  const models = useAtomValue(catalogAtom);
+  const reloadModels = useAtomRefresh(catalogAtom);
+  const initial = keyOnly ? savedReference(keyOnly) : null;
+  const [draft, setDraft] = useState(initial?.reference ?? "");
+  const [model, setModel] = useState("");
+  const [sourceId, setSourceId] = useState<SecretProviderId | null>(initial?.provider ?? null);
   const source = sources.find((candidate) => candidate.id === sourceId);
   const credential =
     sourceId !== null
@@ -226,11 +254,7 @@ function CloudChoices({ environment, active, onClose }: Props & { onClose: () =>
     }
   };
   const edit = (provider: CloudSpeechProvider, enable: boolean) => {
-    const stored = environment.serverConfig?.settings.cloudSpeechCredentials?.[provider];
-    const ref =
-      isSecretReference(stored) && sources.some((candidate) => candidate.id === stored.provider)
-        ? stored
-        : null;
+    const ref = savedReference(provider);
     setSourceId(ref?.provider ?? null);
     setDraft(ref?.reference ?? "");
     setModel(provider === "openrouter" ? (activeModel ?? "") : "");
@@ -347,7 +371,9 @@ function CloudChoices({ environment, active, onClose }: Props & { onClose: () =>
     const label = CLOUD_SPEECH_LABELS[provider];
     const company = CLOUD_SPEECH_PROVIDER_NAMES[provider];
     const routed = provider === "openrouter";
-    const disclosure = cloudSpeechDisclosure(provider, environment.label, messages);
+    const disclosure = keyOnly
+      ? gt`Voice mode and ${{ name: label }} dictation on ${{ environment: environment.label }} share this key.`
+      : cloudSpeechDisclosure(provider, environment.label, messages);
     const key = saved[provider];
     const isActive = active?.provider === provider;
     const modelChosen = isModelId(model) && (catalog?.some((entry) => entry.id === model) ?? false);
@@ -504,7 +530,9 @@ function CloudChoices({ environment, active, onClose }: Props & { onClose: () =>
                   onPress={() =>
                     Dialog.confirm({
                       title: gt`Remove the ${{ provider: label }} key from ${{ environment: environment.label }}?`,
-                      message: gt`Everyone using it for dictation will lose access.`,
+                      message: keyOnly
+                        ? disclosure
+                        : gt`Everyone using it for dictation will lose access.`,
                       confirmText: gt`Remove key`,
                       destructive: true,
                       onConfirm: () => void changeKey(provider, null),
@@ -515,9 +543,11 @@ function CloudChoices({ environment, active, onClose }: Props & { onClose: () =>
             ) : null}
           </ListSection>
         ) : null}
-        <ListSection>
-          <ListActionRow label={gt`Back to providers`} disabled={saving} onPress={reset} />
-        </ListSection>
+        {keyOnly ? null : (
+          <ListSection>
+            <ListActionRow label={gt`Back to providers`} disabled={saving} onPress={reset} />
+          </ListSection>
+        )}
       </>
     );
   })();

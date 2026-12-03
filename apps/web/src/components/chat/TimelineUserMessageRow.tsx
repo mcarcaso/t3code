@@ -1,3 +1,4 @@
+import { VoiceConversationCard, VoiceAgentRequestCard } from "./VoiceConversationCard";
 import { copySnapshot as copySnapshotToClipboard } from "./copySnapshot";
 import { InlineAudioPreview } from "../files/InlineAudioPreview";
 import { filePreviewKind } from "@t3tools/shared/filePreview";
@@ -958,6 +959,10 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
       </div>
     </div>
   );
+  if (row.message.context?.voiceConversation)
+    return <VoiceConversationCard conversation={row.message.context.voiceConversation} />;
+  if (row.message.context?.voiceTask)
+    return <VoiceAgentRequestCard question={row.message.context.voiceTask.question} />;
   return (
     <div
       className="group @container flex flex-col items-end gap-1"

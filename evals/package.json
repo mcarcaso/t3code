@@ -13,7 +13,10 @@
     "test-signal": "node --env-file-if-exists=../.env test-signal/run.ts",
     "workflow-authoring": "node --env-file-if-exists=../.env workflow-authoring/run.ts",
     "typecheck": "effect-tsgo tsrs --noEmit",
-    "test": "vp test run --config ../vite.config.ts --dir ."
+    "test": "vp test run --config ../vite.config.ts --dir .",
+    "live-voice": "node live-voice/run.ts",
+    "live-voice:completion-smoke": "node live-voice/completion-smoke.ts",
+    "live-voice:openai-smoke": "node live-voice/openai-smoke.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",

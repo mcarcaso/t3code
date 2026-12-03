@@ -36,6 +36,7 @@ export function resolveUserMessageIntentBadge(
       };
     case "queued_turn":
     case "turn_start":
+    case "context":
     case undefined:
       return null;
   }

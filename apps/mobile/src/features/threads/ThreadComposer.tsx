@@ -1,3 +1,5 @@
+import { InlineLiveVoiceControls, useVoiceModeActive } from "../voice-input/LiveVoiceSession";
+import { LiveVoiceButton } from "../voice-input/LiveVoiceDialog";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import type { ComposerTextPaste } from "../../native/T3ComposerEditor.types";
@@ -264,6 +266,11 @@ function SendActionButton(props: {
 export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps) {
   const gt = useGT();
   const messages = useMessages();
+  const voiceModeActive = useVoiceModeActive(props.environmentId, props.selectedThread.id);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- dismisses the native keyboard when voice controls replace the editor
+  useEffect(() => {
+    if (voiceModeActive) Keyboard.dismiss();
+  }, [voiceModeActive]);
   const project = useProject(scopeProjectRef(props.environmentId, props.selectedThread.projectId));
   const projects = useProjects();
   const { themeVariables: materialTheme } = useAppearancePreferences();
@@ -730,6 +737,26 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     </View>
   );
 
+  if (voiceModeActive) {
+    return (
+      <Animated.View
+        onLayout={(event) => props.onHeightChange?.(event.nativeEvent.layout.height)}
+        className="px-[12px]"
+        style={{
+          paddingTop: 6,
+          paddingBottom: (props.bottomInset ?? 0) + THREAD_COMPOSER_BOTTOM_GUTTER,
+        }}
+      >
+        <View className="w-full self-center" style={{ maxWidth: props.contentMaxWidth }}>
+          <InlineLiveVoiceControls
+            environmentId={props.environmentId}
+            threadId={props.selectedThread.id}
+            composer
+          />
+        </View>
+      </Animated.View>
+    );
+  }
   const compactBeforeSend =
     props.compactBeforeSend && !showResumeAction && queuedEdit === null
       ? props.compactBeforeSend
@@ -824,6 +851,10 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
           />
         ) : null}
 
+        <InlineLiveVoiceControls
+          environmentId={props.environmentId}
+          threadId={props.selectedThread.id}
+        />
         <ComposerSurface
           animateLayout={false}
           style={{
@@ -1097,6 +1128,13 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                     disabled={!props.canOperateThread || resumingQueue}
                     onPress={() => void handleResumeQueue()}
                   />
+                ) : !props.isDraft && !hasContent && queuedEdit === null ? (
+                  <LiveVoiceButton
+                    size={usesLargeControls ? "large" : "regular"}
+                    environmentId={props.environmentId}
+                    threadId={props.selectedThread.id}
+                    disabled={!props.canOperateThread}
+                  />
                 ) : (
                   <SendActionButton
                     size={usesLargeControls ? "large" : "regular"}
@@ -1167,6 +1205,16 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                       icon="play"
                       disabled={!props.canOperateThread || resumingQueue}
                       onPress={() => void handleResumeQueue()}
+                    />
+                  ) : voicePresentation.showsSend &&
+                    !props.isDraft &&
+                    !hasContent &&
+                    queuedEdit === null ? (
+                    <LiveVoiceButton
+                      size={usesLargeControls ? "large" : "regular"}
+                      environmentId={props.environmentId}
+                      threadId={props.selectedThread.id}
+                      disabled={!props.canOperateThread}
                     />
                   ) : voicePresentation.showsSend ? (
                     <SendActionButton

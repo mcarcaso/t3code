@@ -160,11 +160,14 @@ export function CloudVoiceConfiguration({
   environment,
   provider,
   active,
+  keyOnly = false,
   close,
 }: {
   environment: Pick<EnvironmentPresentation, "environmentId" | "label" | "serverConfig">;
   provider: CloudSpeechProvider;
   active: boolean;
+  /** Edits only the stored key, leaving this device's dictation destination untouched. */
+  keyOnly?: boolean;
   close: () => void;
 }) {
   const gt = useGT();
@@ -222,8 +225,9 @@ export function CloudVoiceConfiguration({
       reference.reference === credential.reference
     );
   const connected = canUse && prepared !== null;
+  const managing = active || keyOnly;
   // Fixed providers edit the key only when nothing is saved or the device already uses them.
-  const editingKey = canManage && saved !== undefined && (routed || active || !saved);
+  const editingKey = canManage && saved !== undefined && (routed || managing || !saved);
   const listedModels = AsyncResult.isSuccess(models) ? (models.value?.models ?? null) : null;
   const modelChosen = isModelId(model) && (listedModels?.some((m) => m.id === model) ?? false);
   const keyReady = draft.trim() ? credential !== undefined : Boolean(saved);
@@ -254,7 +258,7 @@ export function CloudVoiceConfiguration({
   };
   const submit = () => {
     if (!canSubmit || busy) return;
-    const grantChanges = !active || modelChanged;
+    const grantChanges = !keyOnly && (!active || modelChanged);
     if (credential !== undefined && (!routed || keyChanged))
       return void saveKey(credential, grantChanges);
     // Model-only changes never write to the environment.
@@ -314,7 +318,7 @@ export function CloudVoiceConfiguration({
         {draft.trim() && !credential
           ? (source?.invalidReferenceMessage ??
             gt`Enter an API key, not a URL or secret reference.`)
-          : active && !routed
+          : active && !routed && !keyOnly
             ? gt`Updating the key keeps dictation enabled.`
             : routed && saved
               ? gt`Leave blank to keep the saved key.`
@@ -335,18 +339,20 @@ export function CloudVoiceConfiguration({
           <DialogTitle>
             {remove
               ? gt`Remove the ${{ company }} key?`
-              : active
+              : managing
                 ? routed
                   ? gt`Manage OpenRouter dictation`
                   : gt`Manage ${{ company }} key`
                 : gt`Use ${{ name }} for dictation?`}
           </DialogTitle>
           <DialogDescription>
-            {remove
-              ? gt`Everyone using ${{ name }} for dictation on ${{ environment: environment.label }} will lose access.`
-              : active && !routed
-                ? gt`Anyone with dictation access to ${{ environment: environment.label }} can use this API key.`
-                : cloudSpeechDisclosure(provider, environment.label, messages)}
+            {keyOnly
+              ? gt`Voice mode and ${{ name }} dictation on ${{ environment: environment.label }} share this key.`
+              : remove
+                ? gt`Everyone using ${{ name }} for dictation on ${{ environment: environment.label }} will lose access.`
+                : active && !routed
+                  ? gt`Anyone with dictation access to ${{ environment: environment.label }} can use this API key.`
+                  : cloudSpeechDisclosure(provider, environment.label, messages)}
           </DialogDescription>
         </DialogHeader>
         {!remove && (
@@ -439,7 +445,7 @@ export function CloudVoiceConfiguration({
                   Ask an administrator on <Var>{environment.label}</Var> to add an API key.
                 </T>
               </p>
-            ) : (
+            ) : keyOnly ? null : (
               <p className="text-sm text-muted-foreground">
                 <T>This choice applies only to this device. Choose Off to stop sharing.</T>
               </p>
@@ -452,7 +458,7 @@ export function CloudVoiceConfiguration({
           </p>
         )}
         <DialogFooter>
-          {connected && canManage && saved && (active || routed) && !remove && (
+          {connected && canManage && saved && (managing || routed) && !remove && (
             <div className="sm:mr-auto">
               <Button
                 type="button"
@@ -487,9 +493,9 @@ export function CloudVoiceConfiguration({
               ) : null
             ) : editingKey ? (
               <Button type="submit" form={formId} size="sm" disabled={busy || !credential}>
-                {active ? gt`Save key` : gt`Save and enable`}
+                {managing ? gt`Save key` : gt`Save and enable`}
               </Button>
-            ) : saved && !active ? (
+            ) : saved && !managing ? (
               <Button
                 type="button"
                 size="sm"

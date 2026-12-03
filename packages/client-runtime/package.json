@@ -687,6 +687,10 @@
       "types": "./src/providerInstanceIds.ts",
       "default": "./src/providerInstanceIds.ts"
     },
+    "./live-voice": {
+      "types": "./src/live-voice/index.ts",
+      "default": "./src/live-voice/index.ts"
+    },
     "./pull-request-references": {
       "types": "./src/pullRequestReferences.ts",
       "default": "./src/pullRequestReferences.ts"

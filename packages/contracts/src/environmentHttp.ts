@@ -1,3 +1,5 @@
+import { LiveVoiceConfiguration, LiveVoiceSettingsInput } from "./liveVoiceSettings.ts";
+import { VoiceConversationRecord } from "./voiceConversation.ts";
 import * as Context from "effect/Context";
 import type * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
@@ -54,6 +56,10 @@ import {
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
 import {
+  LiveVoiceBootstrap,
+  LiveVoiceError,
+  LiveVoiceTask,
+  LiveVoiceTaskMode,
   CloudSpeechApiKey,
   CloudSpeechError,
   CloudSpeechKeys,
@@ -851,6 +857,71 @@ class EnvironmentPullRequestsHttpApi extends HttpApiGroup.make("pullRequests").a
   }).middleware(EnvironmentAuthenticatedAuth),
 ) {}
 
+export class EnvironmentLiveVoiceHttpApi extends HttpApiGroup.make("liveVoice")
+  .add(
+    HttpApiEndpoint.get("configuration", "/api/voice/live/configuration", {
+      headers: OptionalBearerHeaders,
+      success: LiveVoiceConfiguration,
+      error: [...EnvironmentScopedOperationErrors, LiveVoiceError],
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("settings", "/api/voice/live/settings", {
+      headers: OptionalBearerHeaders,
+      payload: LiveVoiceSettingsInput,
+      success: HttpApiSchema.NoContent,
+      error: [...EnvironmentScopedOperationErrors, LiveVoiceError],
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("bootstrap", "/api/voice/live/bootstrap", {
+      headers: OptionalBearerHeaders,
+      payload: Schema.Struct({ threadId: ThreadId }),
+      success: LiveVoiceBootstrap,
+      error: [...EnvironmentScopedOperationErrors, LiveVoiceError],
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("task", "/api/voice/live/task", {
+      headers: OptionalBearerHeaders,
+      payload: Schema.Struct({
+        threadId: ThreadId,
+        id: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)),
+        question: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(32_000)),
+        transcript: Schema.String.check(Schema.isMaxLength(512_000)),
+        mode: Schema.optional(LiveVoiceTaskMode),
+        targetThreadId: Schema.optional(ThreadId),
+      }),
+      success: LiveVoiceTask,
+      error: [...EnvironmentScopedOperationErrors, LiveVoiceError],
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.get("taskStatus", "/api/voice/live/task", {
+      headers: OptionalBearerHeaders,
+      query: Schema.Struct({
+        threadId: ThreadId,
+        id: Schema.String,
+        taskThreadId: Schema.optional(ThreadId),
+      }),
+      success: LiveVoiceTask,
+      error: [...EnvironmentScopedOperationErrors, LiveVoiceError],
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("finish", "/api/voice/live/finish", {
+      headers: OptionalBearerHeaders,
+      payload: Schema.Struct({
+        threadId: ThreadId,
+        id: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)),
+        transcript: Schema.String.check(Schema.isMaxLength(512_000)),
+        conversation: Schema.optional(VoiceConversationRecord),
+      }),
+      success: HttpApiSchema.NoContent,
+      error: [...EnvironmentScopedOperationErrors, LiveVoiceError],
+    }).middleware(EnvironmentAuthenticatedAuth),
+  ) {}
+
 export class EnvironmentVoiceBodyLimit extends HttpApiMiddleware.Service<EnvironmentVoiceBodyLimit>()(
   "EnvironmentVoiceBodyLimit",
   { error: EnvironmentRequestInvalidError },
@@ -1113,6 +1184,7 @@ export class EnvironmentHttpApi extends HttpApi.make("environment")
   .add(EnvironmentPullRequestsHttpApi)
   .add(EnvironmentProjectsHttpApi)
   .add(EnvironmentVoiceHttpApi)
+  .add(EnvironmentLiveVoiceHttpApi)
   .add(EnvironmentConnectHttpApi)
   .add(EnvironmentWebhooksHttpApi)
   .add(EnvironmentPeerLinkHttpApi) {}

@@ -2,6 +2,12 @@ import { CollapsibleUserMessageBody } from "./CollapsibleUserMessageBody";
 import { msg, T, useGT, useLocale, useMessages } from "gt-react-native";
 import { m } from "../../i18n/messages";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import {
+  ActiveVoiceConversationCard,
+  VoiceConversationCard,
+  VoiceAgentRequestCard,
+  useActiveVoiceConversationId,
+} from "../voice-input/LiveVoiceSession";
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import { resolveWorktreeSetupAnchorIndex } from "./worktree-setup-state";
 import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
@@ -151,6 +157,7 @@ import {
   type SetStateAction,
 } from "react";
 import {
+  Keyboard,
   Image,
   ScrollView,
   Platform,
@@ -164,6 +171,7 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
+import { createKeyboardScrollEndReporter } from "./keyboard-scroll-end";
 import { Image as ExpoImage } from "expo-image";
 import { useResolveClassNames } from "uniwind";
 import { useReduceMotionEnabled } from "../../lib/appState";
@@ -383,6 +391,12 @@ function isFreshTimestamp(input: string): boolean {
   const timestamp = Date.parse(input);
   return Number.isFinite(timestamp) && Date.now() - timestamp < FRESH_ENTRY_WINDOW_MS;
 }
+
+type LiveVoiceFeedRow = {
+  readonly type: "live-voice";
+  readonly id: string;
+};
+type VoiceEnabledFeedRow = GroupedThreadFeedRow | LiveVoiceFeedRow;
 
 export interface ThreadFeedHistoryControls {
   readonly hasMoreHistory: boolean;
@@ -2328,6 +2342,10 @@ function renderFeedEntry(
 
   if (entry.type === "message") {
     const { message } = entry;
+    if (message.context?.voiceConversation)
+      return <VoiceConversationCard conversation={message.context.voiceConversation} />;
+    if (message.context?.voiceTask)
+      return <VoiceAgentRequestCard question={message.context.voiceTask.question} />;
     const isUser = message.role === "user";
     const presentation = resolveUserMessagePresentation(message);
     const renderedText = presentation.text;
@@ -3871,6 +3889,27 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     headerMaterialVisibleRef.current = visible;
     onHeaderMaterialVisibilityChange?.(visible);
   };
+  const endStateReporter = useMemo(
+    () => createKeyboardScrollEndReporter((atEnd) => onIsAtEndChange?.(atEnd)),
+    [onIsAtEndChange],
+  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- defers transient end-state changes while the native iOS keyboard resizes the viewport
+  useLayoutEffect(() => {
+    if (Platform.OS !== "ios") return;
+    const begin = (event: { duration: number }) => endStateReporter.begin(event.duration);
+    const subscriptions = [
+      Keyboard.addListener("keyboardWillShow", begin),
+      Keyboard.addListener("keyboardWillHide", begin),
+      Keyboard.addListener("keyboardWillChangeFrame", begin),
+      Keyboard.addListener("keyboardDidShow", endStateReporter.end),
+      Keyboard.addListener("keyboardDidHide", endStateReporter.end),
+      Keyboard.addListener("keyboardDidChangeFrame", endStateReporter.end),
+    ];
+    return () => {
+      for (const subscription of subscriptions) subscription.remove();
+      endStateReporter.dispose();
+    };
+  }, [endStateReporter]);
   const feedThreadKey = scopedThreadKey(props.environmentId, props.threadId);
   const [loadedListKey, setLoadedListKey] = useState<string | null>(null);
   const [landedListKey, setLandedListKey] = useState<string | null>(null);
@@ -3890,7 +3929,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     }
     // Offset 0 before the first positioning, and the gaps while rows measure in, are not the
     // user leaving the end; only a scroll away stops end following.
-    onIsAtEndChange?.(settling || state.isAtEnd || state.isFollowingEnd);
+    endStateReporter.update(settling || state.isAtEnd || state.isFollowingEnd);
   };
   const handleMetricsChange = () => reportMetrics(loadedListKey === feedThreadKey);
   const handleScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -3980,6 +4019,19 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     workflowOpeningMessageId: workflowOpening?.messageId,
     setupAnchorIndex: props.worktreeSetup || props.preparingWorktree ? setupAnchorIndex : undefined,
   });
+  const activeVoiceId = useActiveVoiceConversationId(props.environmentId, props.threadId);
+  const voiceAlreadySaved =
+    activeVoiceId !== null &&
+    presentedFeed.some(
+      (entry) =>
+        entry.type === "message" && entry.message.context?.voiceConversation?.id === activeVoiceId,
+    );
+  const listFeed: ReadonlyArray<VoiceEnabledFeedRow> = [
+    ...groupedFeed,
+    ...(activeVoiceId !== null && !voiceAlreadySaved
+      ? [{ type: "live-voice" as const, id: `live-voice:${activeVoiceId}` }]
+      : []),
+  ];
   const gapSeamsByRow = historyGapSeamsByRow(props.historyControls?.gaps, groupedFeed, (row) =>
     row.type === "guest-pending" || row.type === "pending-fold"
       ? undefined
@@ -4250,8 +4302,8 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   // Without this, every row above the viewport is assumed to be
   // estimatedItemSize tall, and scrolling up through unmeasured content
   // corrects each row's height as it mounts — the feed visibly jumps.
-  const getFixedItemSize = (entry: ThreadFeedRow) => {
-    if (gapSeamsByRow.has(entry.id)) return undefined;
+  const getFixedItemSize = (entry: ThreadFeedRow | LiveVoiceFeedRow) => {
+    if (entry.type === "live-voice" || gapSeamsByRow.has(entry.id)) return undefined;
     if (entry.type === "guest-pending") return undefined;
     if (entry.type === "pending-fold") {
       return workRowSizing.fixedRowHeight === undefined
@@ -4319,7 +4371,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     }
   }, [textSizeKey, contentWidth, hasHtmlRenders, gapRowsKey, listRef, previousRowGeometry]);
 
-  const renderItem = (info: { item: GroupedThreadFeedRow; index: number }) => (
+  const renderThreadItem = (info: { item: GroupedThreadFeedRow; index: number }) => (
     <DisclosureRow
       key={info.item.id}
       itemKey={info.item.id}
@@ -4421,6 +4473,13 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     </DisclosureRow>
   );
 
+  const renderItem = (info: { item: VoiceEnabledFeedRow; index: number }) =>
+    info.item.type === "live-voice" ? (
+      <ActiveVoiceConversationCard environmentId={props.environmentId} threadId={props.threadId} />
+    ) : (
+      renderThreadItem({ item: info.item, index: info.index })
+    );
+
   if (props.contentPresentation.kind === "unavailable" && props.queuedMessages.length === 0) {
     return (
       <View style={{ flex: 1, marginLeft: contentLeftInset, marginRight: contentRightInset }}>
@@ -4467,7 +4526,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             maintainScrollAtEnd={jumpReady ? false : THREAD_FEED_MAINTAIN_SCROLL_AT_END}
             maintainScrollAtEndThreshold={THREAD_FEED_MAINTAIN_SCROLL_AT_END_THRESHOLD}
             maintainVisibleContentPosition
-            data={groupedFeed}
+            data={listFeed}
             extraData={listExtraData}
             renderItem={renderItem}
             viewabilityConfig={THREAD_MEDIA_VIEWABILITY_CONFIG}
@@ -4565,7 +4624,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             }}
           />
         </View>
-        {presentedFeed.length === 0 &&
+        {listFeed.length === 0 &&
         !props.worktreeSetup &&
         props.activeWorkStartedAt === null &&
         props.contentPresentation.kind === "ready" ? (

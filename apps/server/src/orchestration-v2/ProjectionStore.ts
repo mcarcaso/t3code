@@ -8,6 +8,7 @@ import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import { makeThreadFind } from "./ThreadFind.ts";
 import { unsentManualContinuationSource } from "@t3tools/shared/orchestrationV2ManualContinuation";
 import { truncatedCommandNotificationPrefix } from "@t3tools/shared/toolActivity";
+import { contextBoundaryOrdinal } from "./contextBoundary.ts";
 import type {
   OrchestrationV2ThreadLinkMetadata,
   OrchestrationV2SearchThreadInput,
@@ -111,6 +112,7 @@ import {
   DEFERRED_COMMAND_MESSAGE_CONDITION,
   JAVASCRIPT_TRIM_WHITESPACE,
 } from "./deferredCommandMessage.ts";
+import { VOICE_SAVE_MESSAGE_CONDITION } from "./voiceSaveMessage.ts";
 import { readableSearchText } from "./messageSearchIndex.ts";
 import {
   isFoldableWorkItem,
@@ -5646,6 +5648,45 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })),
     );
 
+    /**
+     * The turn-start read's branch for voice saves the run's provider thread has not been handed:
+     * saved after the context boundary and before the run was requested. Null when it takes none.
+     */
+    const turnStartVoiceSaves = Effect.fn("ProjectionStore.turnStartVoiceSaves")(function* (
+      threadId: ThreadId,
+      runs: ReadonlyArray<OrchestrationV2Run>,
+      run: OrchestrationV2Run | undefined,
+    ) {
+      if (run === undefined || run.providerThreadId === null || run.freshContext === true) {
+        return null;
+      }
+      const freshRunIds = runs.flatMap((source) => (source.freshContext ? [source.id] : []));
+      // A scheduled fresh run is a side conversation, which only its user row shows.
+      const freshRunItems =
+        freshRunIds.length === 0
+          ? []
+          : yield* sql<PayloadRow>`
+              SELECT payload_json FROM orchestration_v2_projection_turn_items
+              WHERE thread_id = ${threadId} AND type = 'user_message' AND run_id IN ${sql.in(freshRunIds)}
+            `.pipe(Effect.flatMap(decodeRows(decodeTurnItemPayload, threadId)));
+      const boundary = contextBoundaryOrdinal({ runs, turnItems: freshRunItems });
+      const boundaryRun = runs.find((source) => source.ordinal === boundary);
+      const after =
+        boundaryRun === undefined ? "" : yield* encodePayloadTimestamp(boundaryRun.requestedAt);
+      const before = yield* encodePayloadTimestamp(run.requestedAt);
+      return sql`
+        UNION
+        SELECT payload_json, created_at, message_id FROM orchestration_v2_projection_messages
+        WHERE thread_id = ${threadId} AND ${sql.literal(VOICE_SAVE_MESSAGE_CONDITION)}
+        AND created_at > ${after} AND created_at <= ${before}
+        AND NOT EXISTS (
+          SELECT 1 FROM orchestration_v2_projection_context_handoffs AS handoff
+          WHERE handoff.thread_id = ${threadId}
+            AND handoff.to_provider_thread_id = ${run.providerThreadId}
+            AND json_extract(handoff.payload_json, '$.summaryMessageId') = orchestration_v2_projection_messages.message_id
+        )`;
+    });
+
     const getTurnStartContext: ProjectionStoreV2Shape["getTurnStartContext"] = (threadId, runId) =>
       sql
         .withTransaction(
@@ -5718,6 +5759,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             const messageIds = [run, unsentSource].flatMap((source) =>
               source === undefined ? [] : [source.userMessageId],
             );
+            const voiceSaves = yield* turnStartVoiceSaves(threadId, runs, run);
             // Earlier slash command turns defer context too; isSlashCommandMessage narrows the match.
             const messages = yield* sql<PayloadRow>`
               SELECT payload_json FROM (
@@ -5726,6 +5768,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 UNION
                 SELECT payload_json, created_at, message_id FROM orchestration_v2_projection_messages
                 WHERE thread_id = ${threadId} AND ${sql.literal(DEFERRED_COMMAND_MESSAGE_CONDITION)}
+                ${voiceSaves ?? sql``}
               ) ORDER BY created_at ASC, message_id ASC
             `.pipe(Effect.flatMap(decodeRows(decodeMessagePayload, threadId)));
             const conversation = yield* sql<{ present: number }>`

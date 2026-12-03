@@ -54,6 +54,44 @@ it.effect("reuses an item's position without attempting another allocation inser
       yield* positions.allocate({ ...input, threadId: ThreadId.make("thread:other") }),
       1,
     );
+    yield* sql`
+      INSERT INTO orchestration_v2_projection_runs (
+        run_id, thread_id, ordinal, provider, provider_thread_id, status,
+        requested_at, completed_at, payload_json
+      ) VALUES (
+        'run:moved', ${input.threadId}, 2, 'codex', NULL, 'running',
+        '2026-11-13T12:00:00.000Z', NULL, '{}'
+      )
+    `;
+    const voiceInput = {
+      ...input,
+      turnItemId: TurnItemId.make("item:voice"),
+      placement: "thread_end" as const,
+    };
+    const voicePosition = yield* positions.allocate(voiceInput);
+    assert.equal(voicePosition, 3_000_001);
+    assert.equal(yield* positions.allocate(voiceInput), voicePosition);
+    // The run still streaming when the voice save landed keeps its later items ahead of it.
+    assert.equal(
+      yield* positions.allocate({
+        ...input,
+        turnItemId: TurnItemId.make("item:moved-reply"),
+        runId: RunId.make("run:moved"),
+        runOrdinal: 2,
+      }),
+      2_000_002,
+    );
+    assert.equal(
+      yield* positions.allocate({
+        ...input,
+        turnItemId: TurnItemId.make("item:later-run"),
+        runId: RunId.make("run:later"),
+        runOrdinal: 3,
+      }),
+      voicePosition + 1,
+    );
+    // A saved voice checkpoint keeps its original position after subsequent agent turns.
+    assert.equal(yield* positions.allocate(voiceInput), voicePosition);
   }).pipe(Effect.provide(layerTest)),
 );
 

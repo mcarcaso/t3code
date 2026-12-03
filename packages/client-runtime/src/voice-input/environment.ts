@@ -26,14 +26,14 @@ import { VoiceTranscriptionError } from "./transcription.ts";
 
 const INFERENCE_OR_DOWNLOAD_TIMEOUT_MS = 30 * 60_000;
 const isCloudSpeechError = Schema.is(CloudSpeechError);
-type EnvironmentApiClient<G extends "voice" | "auth"> = Effect.Success<
+type EnvironmentApiClient<G extends "voice" | "auth" | "liveVoice"> = Effect.Success<
   ReturnType<typeof makeEnvironmentHttpApiGroupClient<G>>
 >;
 
 const request = Effect.fn("clientRuntime.voiceInput.environmentRequest")(function* <
   A,
   E,
-  G extends "voice" | "auth",
+  G extends "voice" | "auth" | "liveVoice",
 >(input: {
   readonly group: G;
   readonly prepared: PreparedConnection;
@@ -330,4 +330,84 @@ export const removeEnvironmentSpeechModel = (prepared: PreparedConnection, model
     method: "POST",
     path: (urls) => urls.removeModel(),
     run: ({ client, headers }) => client.removeModel({ headers, payload: { modelId } }),
+  });
+
+export const getLiveVoiceConfiguration = (prepared: PreparedConnection) =>
+  request({
+    group: "liveVoice",
+    prepared,
+    method: "GET",
+    path: (urls) => urls.configuration(),
+    run: ({ client, headers }) => client.configuration({ headers }),
+  });
+export const updateLiveVoiceSettings = (
+  prepared: PreparedConnection,
+  payload: import("@t3tools/contracts").LiveVoiceSettingsInput,
+) =>
+  request({
+    group: "liveVoice",
+    prepared,
+    method: "POST",
+    path: (urls) => urls.settings(),
+    run: ({ client, headers }) => client.settings({ headers, payload }),
+  });
+export const bootstrapLiveVoice = (
+  prepared: PreparedConnection,
+  threadId: import("@t3tools/contracts").ThreadId,
+) =>
+  request({
+    group: "liveVoice",
+    prepared,
+    method: "POST",
+    path: (urls) => urls.bootstrap(),
+    run: ({ client, headers }) => client.bootstrap({ headers, payload: { threadId } }),
+  });
+export const createLiveVoiceTask = (
+  prepared: PreparedConnection,
+  payload: {
+    threadId: import("@t3tools/contracts").ThreadId;
+    id: string;
+    question: string;
+    transcript: string;
+    mode?: import("@t3tools/contracts").LiveVoiceTaskMode;
+    targetThreadId?: import("@t3tools/contracts").ThreadId;
+  },
+) =>
+  request({
+    group: "liveVoice",
+    prepared,
+    method: "POST",
+    path: (urls) => urls.task(),
+    run: ({ client, headers }) => client.task({ headers, payload }),
+  });
+export const getLiveVoiceTask = (
+  prepared: PreparedConnection,
+  query: {
+    threadId: import("@t3tools/contracts").ThreadId;
+    id: string;
+    taskThreadId?: import("@t3tools/contracts").ThreadId;
+  },
+) =>
+  request({
+    group: "liveVoice",
+    prepared,
+    method: "GET",
+    path: (urls) => urls.taskStatus({ query }),
+    run: ({ client, headers }) => client.taskStatus({ headers, query }),
+  });
+export const finishLiveVoice = (
+  prepared: PreparedConnection,
+  payload: {
+    threadId: import("@t3tools/contracts").ThreadId;
+    id: string;
+    transcript: string;
+    conversation?: import("@t3tools/contracts").VoiceConversationRecord | undefined;
+  },
+) =>
+  request({
+    group: "liveVoice",
+    prepared,
+    method: "POST",
+    path: (urls) => urls.finish(),
+    run: ({ client, headers }) => client.finish({ headers, payload }),
   });

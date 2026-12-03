@@ -543,6 +543,32 @@ it.effect("refuses a queued edit that keeps a file another edit already deleted"
   }).pipe(Effect.provide(layerIntakeTest)),
 );
 
+it.effect("keeps voice saves and voice tasks out of a client's message context", () =>
+  Effect.gen(function* () {
+    const captured: OrchestrationV2ServerCommand[] = [];
+    yield* dispatchCommand({
+      type: "message.dispatch",
+      commandId: CommandId.make("client-voice-claim"),
+      threadId: ThreadId.make("thread-client-voice"),
+      messageId: MessageId.make("message-client-voice"),
+      text: "Not a voice save.",
+      context: {
+        version: 1,
+        records: [],
+        voiceConversation: { id: "forged", turns: [], tasks: [] },
+        voiceTask: { id: "forged", question: "Hidden" },
+      },
+      attachments: [],
+      dispatchMode: { type: "queue_after_active" },
+      createdBy: "user",
+      creationSource: "web",
+    }).pipe(Effect.provide(layerFailingDispatch(captured)), Effect.result);
+    const command = captured[0];
+    if (command?.type !== "message.dispatch") throw new Error("Expected a message dispatch.");
+    expect(command.context).toEqual({ version: 1, records: [] });
+  }).pipe(Effect.provide(layerIntakeTest)),
+);
+
 it.effect("a queued /logout edit without provider management must keep an attachment", () =>
   Effect.gen(function* () {
     const threadId = ThreadId.make("thread-sign-out-edit");

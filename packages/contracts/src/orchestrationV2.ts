@@ -1,3 +1,4 @@
+import { VoiceConversationRecord } from "./voiceConversation.ts";
 import { OrchestrationMessageContext } from "./composerContext.ts";
 import { withRecordIdTable } from "./orchestrationV2IdTable.ts";
 import * as DateTime from "effect/DateTime";
@@ -1838,6 +1839,7 @@ export type OrchestrationV2ProviderRetry = typeof OrchestrationV2ProviderRetry.T
 
 export const OrchestrationV2UserMessageInputIntent = Schema.Literals([
   "turn_start",
+  "context",
   "queued_turn",
   "steer",
   "promoted_queued_to_steer",
@@ -4200,6 +4202,15 @@ const OrchestrationV2InternalCommand = Schema.Union([
         }),
       }),
     ),
+  }),
+  /** Internal so only the voice service saves a conversation, never a client message. */
+  Schema.Struct({
+    type: Schema.Literal("voice-conversation.record"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    messageId: MessageId,
+    text: Schema.String,
+    conversation: VoiceConversationRecord,
   }),
   /**
    * Internal so no client can mark a request saved without the value being
