@@ -1,4 +1,4 @@
-import { LiveVoiceError } from "@t3tools/contracts";
+import { LiveVoiceError, ThreadId } from "@t3tools/contracts";
 import * as Redacted from "effect/Redacted";
 import { mFallback } from "gt-i18n";
 import { expect, it, vi } from "vite-plus/test";
@@ -48,6 +48,8 @@ function setup() {
       result: "The requested report is ready.",
     })),
     finish: vi.fn(async () => {}),
+    checkpoint: vi.fn(),
+    clearCheckpoint: vi.fn(),
   };
   const conversation = new VoiceConversation(dependencies);
   return {
@@ -183,6 +185,7 @@ it("preserves a failed transcript handoff for idempotent retry and uses a new id
     await test.conversation.hangUp();
     expect(test.conversation.snapshot()).toMatchObject({ phase: "error", unsaved: true });
     test.conversation.discardTranscript();
+    expect(test.dependencies.clearCheckpoint).toHaveBeenCalledOnce();
     expect(test.conversation.snapshot()).toMatchObject({
       phase: "idle",
       unsaved: false,
@@ -191,6 +194,85 @@ it("preserves a failed transcript handoff for idempotent retry and uses a new id
     finish.mockResolvedValue();
     await test.conversation.start();
     expect(test.conversation.snapshot().phase).toBe("listening");
+  } finally {
+    await test.conversation.hangUp();
+    test.connect.mockRestore();
+  }
+});
+
+it("saves a handoff that returns while the call is hanging up", async () => {
+  const test = setup();
+  const pending =
+    Promise.withResolvers<Awaited<ReturnType<VoiceConversationDependencies["createTask"]>>>();
+  vi.mocked(test.dependencies.createTask).mockReturnValueOnce(pending.promise);
+  try {
+    await test.conversation.start();
+    test.event({ type: "transcript", role: "user", text: "Check the build" });
+    test.event({
+      type: "tool_call",
+      name: "start_task",
+      callId: "check",
+      input: { request: "Check the build" },
+    });
+    const ending = test.conversation.hangUp();
+    expect(test.dependencies.finish).not.toHaveBeenCalled();
+    pending.resolve({
+      id: "session-1:check",
+      status: "running",
+      result: null,
+      sideChat: true,
+      threadId: ThreadId.make("side-chat"),
+    });
+    await ending;
+    expect(test.dependencies.finish).toHaveBeenCalledWith(
+      "session-1",
+      "User: Check the build",
+      expect.objectContaining({
+        tasks: [
+          expect.objectContaining({
+            id: "session-1:check",
+            threadId: ThreadId.make("side-chat"),
+            status: "running",
+          }),
+        ],
+      }),
+    );
+  } finally {
+    await test.conversation.hangUp();
+    test.connect.mockRestore();
+  }
+});
+
+it("checkpoints overlapping transcriptions in their spoken order", async () => {
+  const test = setup();
+  try {
+    await test.conversation.start();
+    test.event({ type: "transcript", role: "user", turnIndex: 1, text: "First", final: false });
+    test.event({ type: "transcript", role: "user", turnIndex: 2, text: "Second", final: false });
+    test.event({
+      type: "transcript",
+      role: "user",
+      turnIndex: 2,
+      text: "Second request",
+      final: true,
+    });
+    test.event({
+      type: "transcript",
+      role: "user",
+      turnIndex: 1,
+      text: "First request",
+      final: true,
+    });
+    expect(test.dependencies.checkpoint).toHaveBeenLastCalledWith(
+      "session-1",
+      "User: First request\n\nUser: Second request",
+      expect.objectContaining({
+        turns: [
+          { id: 1, role: "user", text: "First request" },
+          { id: 2, role: "user", text: "Second request" },
+        ],
+      }),
+    );
   } finally {
     await test.conversation.hangUp();
     test.connect.mockRestore();

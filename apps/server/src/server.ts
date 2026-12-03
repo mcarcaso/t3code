@@ -154,6 +154,7 @@ import * as LayoutCommandApprovalWrites from "./workspace/LayoutCommandApprovalW
 import * as TaskFolders from "./workspace/TaskFolders.ts";
 import * as TaskFolderStore from "./workspace/TaskFolderStore.ts";
 import * as KnownWorkspaces from "./workspace/KnownWorkspaces.ts";
+import * as CommandReceiptStore from "./orchestration-v2/CommandReceiptStore.ts";
 import * as WorkspaceFileSystem from "./workspace/WorkspaceFileSystem.ts";
 import * as WorkspacePaths from "./workspace/WorkspacePaths.ts";
 import * as GitVcsDriver from "./vcs/GitVcsDriver.ts";
@@ -995,6 +996,8 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.provide(
     LiveVoice.layer.pipe(
       Layer.provide(SecretResolver.layer),
+      Layer.provide(CommandReceiptStore.layer),
+      Layer.provide(layerWorkspaceFileSystem),
       Layer.provide(ProjectionStoreV2.layer),
     ),
   ),

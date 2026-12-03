@@ -15,9 +15,22 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectService from "../project/ProjectService.ts";
+import * as Option from "effect/Option";
+import * as DateTime from "effect/DateTime";
+import { WorkspaceFileSystem } from "../workspace/WorkspaceFileSystem.ts";
+import {
+  CommandReceiptStoreV2,
+  type CommandReceiptV2,
+} from "../orchestration-v2/CommandReceiptStore.ts";
+
 import { mapSettingsSecrets } from "../settingsSecrets.ts";
 import * as LiveVoice from "./LiveVoice.ts";
 import { transcriptionLanguage } from "./liveVoiceEngines.ts";
+
+const layerVoiceInfrastructure = Layer.merge(
+  Layer.mock(WorkspaceFileSystem)({}),
+  Layer.mock(CommandReceiptStoreV2)({ getByCommandId: () => Effect.succeedNone }),
+);
 
 it.effect(
   "reads the OpenAI dictation key and rejects unavailable chats before minting tokens",
@@ -33,6 +46,7 @@ it.effect(
             Layer.provideMerge(ServerSettings.ServerSettingsService.layerTest()),
             Layer.provide(FetchHttpClient.layer),
             Layer.provide(NodeServices.layer),
+            Layer.provide(layerVoiceInfrastructure),
             Layer.provide(Layer.mock(SecretResolver.SecretResolver)({})),
             Layer.provide(Layer.mock(Orchestrator.OrchestratorV2)({})),
             Layer.provide(Layer.mock(ProjectService.ProjectService)({})),
@@ -89,6 +103,7 @@ it.effect("mints the chosen engine's grant with a model and voice that engine of
           Layer.provideMerge(ServerSettings.ServerSettingsService.layerTest()),
           Layer.provide(FetchHttpClient.layer),
           Layer.provide(NodeServices.layer),
+          Layer.provide(layerVoiceInfrastructure),
           Layer.provide(Layer.mock(SecretResolver.SecretResolver)({})),
           Layer.provide(Layer.mock(Orchestrator.OrchestratorV2)({})),
           Layer.provide(
@@ -99,7 +114,7 @@ it.effect("mints the chosen engine's grant with a model and voice that engine of
           Layer.provide(
             Layer.mock(ProjectionStore.ProjectionStoreV2)({
               getThread: () => Effect.succeed({ projectId: "project" } as never),
-              getThreadRecords: () => Effect.succeed({ messages: [] } as never),
+              getThreadRecords: () => Effect.succeed({ messages: [], runs: [] } as never),
             }),
           ),
         ),
@@ -140,9 +155,14 @@ it.effect("mints the chosen engine's grant with a model and voice that engine of
 const voiceThread = ThreadId.make("voice-chat");
 const otherThread = ThreadId.make("other-chat");
 
-function taskHarness(input: { readonly busy: boolean; readonly forkFails?: boolean }) {
+function taskHarness(input: {
+  readonly busy: boolean;
+  readonly forkFails?: boolean;
+  readonly runStarts?: boolean;
+}) {
   const commands: Array<Record<string, unknown>> = [];
   const sideChats = new Set<string>();
+  const receipts = new Map<string, CommandReceiptV2>();
   const projection = (threadId: ThreadId) => {
     const isVoiceChat = threadId === voiceThread;
     const added = commands.find(
@@ -153,7 +173,13 @@ function taskHarness(input: { readonly busy: boolean; readonly forkFails?: boole
         ? [{ id: "run-typed", status: "running", userMessageId: "typed" }]
         : []),
       ...(added !== undefined && added.deliveryIntent === undefined
-        ? [{ id: `run-${threadId}`, status: "completed", userMessageId: added.messageId }]
+        ? [
+            {
+              id: `run-${threadId}`,
+              status: input.runStarts ? "running" : "completed",
+              userMessageId: added.messageId,
+            },
+          ]
         : []),
     ];
     return {
@@ -197,6 +223,12 @@ function taskHarness(input: { readonly busy: boolean; readonly forkFails?: boole
     Layer.provideMerge(ServerSettings.ServerSettingsService.layerTest()),
     Layer.provide(FetchHttpClient.layer),
     Layer.provide(NodeServices.layer),
+    Layer.provide(Layer.mock(WorkspaceFileSystem)({})),
+    Layer.provide(
+      Layer.mock(CommandReceiptStoreV2)({
+        getByCommandId: (id) => Effect.succeed(Option.fromUndefinedOr(receipts.get(id))),
+      }),
+    ),
     Layer.provide(Layer.mock(SecretResolver.SecretResolver)({})),
     Layer.provide(Layer.mock(ProjectService.ProjectService)({})),
     Layer.provide(
@@ -206,6 +238,17 @@ function taskHarness(input: { readonly busy: boolean; readonly forkFails?: boole
             return Effect.fail(new Error("worktree is not ready") as never);
           commands.push(command as never);
           if (command.type === "thread.fork") sideChats.add(command.targetThreadId);
+          if (command.type === "message.dispatch") {
+            receipts.set(command.commandId, {
+              commandId: command.commandId,
+              threadId: command.threadId,
+              commandType: command.type,
+              status: "accepted",
+              acceptedAt: DateTime.makeUnsafe(0),
+              error: null,
+              resultSequence: 1 as CommandReceiptV2["resultSequence"],
+            });
+          }
           return Effect.succeed({ sequence: 1 } as never);
         },
       }),
@@ -221,7 +264,9 @@ function taskHarness(input: { readonly busy: boolean; readonly forkFails?: boole
           const allows = (values: ReadonlyArray<string> | undefined, value: string | null) =>
             values === undefined || (value !== null && values.includes(value));
           return Effect.succeed({
-            runs: runs.filter((run) => allows(filter?.runStatuses, run.status)),
+            runs: runs.filter(
+              (run) => allows(filter?.runStatuses, run.status) && allows(filter?.runIds, run.id),
+            ),
             messages: messages.filter(
               (message) =>
                 allows(filter?.messageIds, message.id) &&
@@ -260,6 +305,17 @@ it.effect("runs a voice request in its chat when the chat is free", () =>
     expect(harness.commands[0]).not.toHaveProperty("deliveryIntent");
     expect(harness.commands[0]?.text).not.toContain("t3_thread_send");
     expect(task).toMatchObject({ threadId: voiceThread, sideChat: false, joined: false });
+  }),
+);
+
+it.effect("retries against the original main chat after the first dispatch made it busy", () =>
+  Effect.gen(function* () {
+    const harness = taskHarness({ busy: false, runStarts: true });
+    const service = yield* harness.service;
+    const input = { ...request, id: "retry" };
+    expect((yield* service.task(input)).threadId).toBe(voiceThread);
+    expect((yield* service.task(input)).threadId).toBe(voiceThread);
+    expect(harness.commands.map((command) => command.type)).toEqual(["message.dispatch"]);
   }),
 );
 

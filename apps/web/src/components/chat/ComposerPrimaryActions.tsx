@@ -380,6 +380,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
     return (
       <>
         {children}
+        {emptyAction}
         {renderStopGenerationButton(false)}
       </>
     );
@@ -393,15 +394,24 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
       : null;
   const showsCompactToggle = compactTokens !== null && !hideCompactToggle;
   const idleAction =
-    !hasSendableContent && !canResume && !isEditingQueuedMessage ? emptyAction : undefined;
+    !hasSendableContent &&
+    !canResume &&
+    !isEditingQueuedMessage &&
+    !isSendBusy &&
+    !isSendHeld &&
+    !isPreparingWorktree &&
+    !isEnvironmentUnavailable &&
+    sendDisabledReason === null
+      ? emptyAction
+      : undefined;
 
   // The compact toggle and its pending "Compact and send" state stay visible beside the idle action.
   if (idleAction && !showsCompactToggle) {
-    return (
+    return withStopButton(
       <>
         {children}
         {idleAction}
-      </>
+      </>,
     );
   }
   const compactsBeforeSend = compactTokens !== null && !keepFullHistory;

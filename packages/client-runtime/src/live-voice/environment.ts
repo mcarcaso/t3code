@@ -70,7 +70,7 @@ function keep(step: () => void) {
 }
 
 export interface LiveVoiceEnvironment {
-  readonly prepared: PreparedConnection | null;
+  readonly getPrepared: () => PreparedConnection | null;
   readonly threadId: ThreadId;
   readonly store: PendingVoiceSaveStore;
   readonly run: RunEnvironmentSpeech;
@@ -81,7 +81,7 @@ export async function savePendingVoiceSave(
   environment: LiveVoiceEnvironment,
   pending: PendingVoiceSave,
 ) {
-  const prepared = connected(environment.prepared);
+  const prepared = connected(environment.getPrepared());
   await environment.run(finishLiveVoice(prepared, { threadId: environment.threadId, ...pending }));
   keep(environment.store.remove);
 }
@@ -95,17 +95,26 @@ export function liveVoiceDependencies(
   environment: LiveVoiceEnvironment & {
     readonly newId: () => string;
     readonly createAudio: LiveVoiceAudioFactory;
+    readonly prepareAudio?: VoiceConversationDependencies["prepareAudio"];
   },
 ): VoiceConversationDependencies {
   const { threadId, store, run } = environment;
+  const checkpoint: NonNullable<VoiceConversationDependencies["checkpoint"]> = (
+    id,
+    transcript,
+    conversation,
+  ) => keep(() => store.write(JSON.stringify({ id, transcript, conversation })));
   return {
     newId: environment.newId,
     createAudio: environment.createAudio,
+    prepareAudio: environment.prepareAudio,
+    checkpoint,
+    clearCheckpoint: () => keep(store.remove),
     bootstrap: async (signal) =>
-      run(bootstrapLiveVoice(connected(environment.prepared), threadId), { signal }),
+      run(bootstrapLiveVoice(connected(environment.getPrepared()), threadId), { signal }),
     createTask: async (id, question, transcript, options) =>
       run(
-        createLiveVoiceTask(connected(environment.prepared), {
+        createLiveVoiceTask(connected(environment.getPrepared()), {
           threadId,
           id,
           question,
@@ -115,7 +124,7 @@ export function liveVoiceDependencies(
       ),
     getTask: async (id, signal, taskThreadId) =>
       run(
-        getLiveVoiceTask(connected(environment.prepared), {
+        getLiveVoiceTask(connected(environment.getPrepared()), {
           threadId,
           id,
           ...(taskThreadId === undefined ? {} : { taskThreadId }),
@@ -123,7 +132,8 @@ export function liveVoiceDependencies(
         { signal },
       ),
     finish: async (id, transcript, conversation) => {
-      keep(() => store.write(JSON.stringify({ id, transcript, conversation })));
+      if (conversation) checkpoint(id, transcript, conversation);
+      else keep(() => store.write(JSON.stringify({ id, transcript })));
       await savePendingVoiceSave(environment, { id, transcript, conversation });
     },
   };

@@ -21,6 +21,8 @@ import * as Layer from "effect/Layer";
 import * as TestClock from "effect/testing/TestClock";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
+import { WorkspaceFileSystem } from "../workspace/WorkspaceFileSystem.ts";
+import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
@@ -52,6 +54,8 @@ const layerTest = Layer.mergeAll(
 
 const threadId = ThreadId.make("thread:voice-conversation");
 const voiceLayer = LiveVoice.layer.pipe(
+  Layer.provide(Layer.mock(WorkspaceFileSystem)({})),
+  Layer.provide(CommandReceiptStore.layer),
   Layer.provide(layerTest),
   Layer.provide(NodeServices.layer),
   Layer.provide(
@@ -118,6 +122,7 @@ it.effect("saves a voice conversation once without creating an agent run or prov
       projection.messages[0]?.text,
       "User: Please remember the context.\nVoice companion: Understood.",
     );
+    yield* TestClock.adjust("1 second");
     const task = yield* live.task({
       threadId,
       id: "task-one",
@@ -225,6 +230,23 @@ it.effect("saves a voice conversation once without creating an agent run or prov
       (yield* store.getTurnStartContext(threadId, taskRun.id)).messages.find(
         (message) => message.context?.voiceConversation,
       ),
+    );
+    yield* store.apply({
+      id: EventId.make("event:voice-fresh-context"),
+      type: "run.updated",
+      threadId,
+      runId: taskRun.id,
+      occurredAt: taskRun.requestedAt,
+      payload: { ...taskRun, freshContext: true },
+    });
+    const afterClear = yield* live
+      .bootstrap(threadId)
+      .pipe(Effect.provideService(FetchHttpClient.Fetch, upstream));
+    assert.isFalse(
+      afterClear.history.some((message) => message.text.includes("Please remember the context.")),
+    );
+    assert.isTrue(
+      afterClear.history.some((message) => message.text.includes("A later voice conversation.")),
     );
   }).pipe(Effect.provide(Layer.mergeAll(layerTest, voiceLayer))),
 );

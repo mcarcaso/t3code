@@ -32,6 +32,13 @@ export interface VoiceConversationDependencies {
   readonly newId: () => string;
   readonly bootstrap: (signal: AbortSignal) => Promise<LiveVoiceBootstrap>;
   readonly createAudio: LiveVoiceAudioFactory;
+  readonly prepareAudio?: ((signal: AbortSignal) => Promise<void>) | undefined;
+  readonly checkpoint?: (
+    id: string,
+    transcript: string,
+    conversation: VoiceConversationRecord,
+  ) => void;
+  readonly clearCheckpoint?: () => void;
   readonly createTask: (
     id: string,
     question: string,
@@ -149,6 +156,9 @@ export class VoiceConversation {
   /** The model has spoken since the user last started talking, such as "On it" before a handoff. */
   private repliedToUser = false;
   private saving: Promise<void> | null = null;
+  private ending: Promise<void> | null = null;
+  private settlingTasks = false;
+  private pendingTasks = new Set<Promise<LiveVoiceTask>>();
   private sessionId = "";
   private pendingTranscript = new Map<string, number>();
 
@@ -189,7 +199,7 @@ export class VoiceConversation {
   }
 
   async start() {
-    if (this.abort || this.state.unsaved) return;
+    if (this.abort || this.state.unsaved || this.ending) return;
     const previous = activeConversation;
     const abort = new AbortController();
     this.abort = abort;
@@ -197,6 +207,7 @@ export class VoiceConversation {
     this.sessionId = this.dependencies.newId();
     this.handled.clear();
     this.tasksByUtterance.clear();
+    this.pendingTasks.clear();
     this.runIdsByTask.clear();
     this.utterances = 0;
     this.announcedTaskIds.clear();
@@ -219,6 +230,8 @@ export class VoiceConversation {
         if (previous.snapshot().unsaved)
           throw new Error(msg("Save or discard the previous voice conversation first."));
       }
+      if (this.dependencies.prepareAudio) await this.dependencies.prepareAudio(abort.signal);
+      if (abort.signal.aborted) return;
       const bootstrap = await this.dependencies.bootstrap(abort.signal);
       if (abort.signal.aborted) return;
       let opened = false;
@@ -241,7 +254,9 @@ export class VoiceConversation {
           this.update({ phase: "listening" });
           hydrate();
         },
-        onError: (message) => this.fail(message),
+        onError: (message) => {
+          if (!abort.signal.aborted) this.fail(message);
+        },
       });
       if (abort.signal.aborted) {
         connection.close();
@@ -284,19 +299,21 @@ export class VoiceConversation {
       case "transcript": {
         if (!event.text.trim()) break;
         if (event.role === "assistant") this.repliedToUser = true;
-        const pendingId = this.pendingTranscript.get(event.role);
-        const id = pendingId ?? this.state.transcript.length + 1;
-        this.update({
-          transcript:
-            pendingId === undefined
-              ? [...this.state.transcript, { id, role: event.role, text: event.text }]
-              : this.state.transcript.map((line) =>
-                  line.id === id ? { ...line, text: event.text } : line,
-                ),
-          unsaved: true,
-        });
-        if (event.final === false) this.pendingTranscript.set(event.role, id);
-        else this.pendingTranscript.delete(event.role);
+        const pendingId = event.turnIndex ?? this.pendingTranscript.get(event.role);
+        const id = pendingId ?? (this.state.transcript.at(-1)?.id ?? 0) + 1;
+        const transcript = this.state.transcript.some((line) => line.id === id)
+          ? this.state.transcript.map((line) =>
+              line.id === id ? { ...line, text: event.text } : line,
+            )
+          : [...this.state.transcript, { id, role: event.role, text: event.text }].sort(
+              (a, b) => a.id - b.id,
+            );
+        this.update({ transcript, unsaved: true });
+        if (event.turnIndex === undefined) {
+          if (event.final === false) this.pendingTranscript.set(event.role, id);
+          else this.pendingTranscript.delete(event.role);
+        }
+        if (event.final !== false) this.checkpoint();
         break;
       }
       case "tool_call":
@@ -310,6 +327,7 @@ export class VoiceConversation {
     this.handled.add(call.callId);
     const acknowledged = this.repliedToUser;
     const signal = this.abort?.signal;
+    const sessionId = this.sessionId;
     let request: ToolRequest | null = null;
     try {
       request = parseToolRequest(call.name, call.input);
@@ -329,7 +347,8 @@ export class VoiceConversation {
         );
         return;
       }
-      const id = `${this.sessionId}:${call.callId}`.slice(0, 200);
+      const id = `${sessionId}:${call.callId}`.slice(0, 200);
+      const question = request.text;
       const afterTurnId = this.state.transcript.at(-1)?.id ?? 0;
       const utterance = this.utterances;
       const existing = this.tasksByUtterance.get(utterance);
@@ -353,28 +372,39 @@ export class VoiceConversation {
       const targetThreadId = target?.threadId as ThreadId | undefined;
       const pending = this.dependencies.createTask(
         id,
-        request.text,
+        question,
         this.transcriptText().slice(-16_000),
         targetThreadId === undefined
           ? { mode: request.mode }
           : { mode: request.mode, targetThreadId },
       );
       this.tasksByUtterance.set(utterance, pending);
+      this.pendingTasks.add(pending);
+      this.update({
+        tasks: [...this.state.tasks, { id, question, afterTurnId, status: "queued", result: null }],
+        unsaved: true,
+      });
+      this.checkpoint();
       let task: LiveVoiceTask;
       try {
         task = await pending;
       } catch (error) {
-        this.tasksByUtterance.delete(utterance);
+        if (this.tasksByUtterance.get(utterance) === pending)
+          this.tasksByUtterance.delete(utterance);
         throw error;
+      } finally {
+        this.pendingTasks.delete(pending);
       }
-      if (!signal || signal.aborted) return;
+      if (!signal || this.sessionId !== sessionId || (signal.aborted && !this.settlingTasks))
+        return;
       if (task.runId) this.runIdsByTask.set(task.id, task.runId);
       this.update({
-        tasks: [
-          ...this.state.tasks,
-          this.taskRecord(task, { question: request.text, afterTurnId }),
-        ],
+        tasks: this.state.tasks.map((current) =>
+          current.id === id ? this.taskRecord(task, { question, afterTurnId }) : current,
+        ),
       });
+      this.checkpoint();
+      if (signal.aborted) return;
       // One confirmation per handoff: the model usually says "On it" as it calls the tool.
       this.connection?.submitToolResult(
         call.callId,
@@ -445,6 +475,7 @@ export class VoiceConversation {
             ),
           });
           if (task.status === "completed" || task.status === "failed") {
+            this.checkpoint();
             const sameRun = (other: string) =>
               task.runId !== undefined && this.runIdsByTask.get(other) === task.runId;
             if (
@@ -511,14 +542,50 @@ export class VoiceConversation {
     this.update({ speakerMuted });
   }
 
-  /** Gives up on a transcript that cannot be saved, so voice mode can start again. */
-  discardTranscript() {
-    if (this.saving || !this.state.unsaved) return;
-    this.update({ phase: "idle", error: null, unsaved: false });
+  private fittedRecord() {
+    return fitVoiceConversationRecord({
+      id: this.sessionId,
+      turns: this.state.transcript,
+      tasks: this.state.tasks,
+    });
   }
 
-  async hangUp() {
+  private checkpoint() {
+    if (!this.dependencies.checkpoint) return;
+    const record = this.fittedRecord();
+    this.dependencies.checkpoint(this.sessionId, this.transcriptText(record.turns), record);
+  }
+
+  /** Gives up on a transcript that cannot be saved, so voice mode can start again. */
+  discardTranscript() {
+    if (this.saving || this.ending || !this.state.unsaved) return;
+    this.dependencies.clearCheckpoint?.();
+    this.update({ phase: "idle", error: null, unsaved: false, transcript: [], tasks: [] });
+  }
+
+  hangUp() {
+    if (this.ending) return this.ending;
+    this.settlingTasks = this.pendingTasks.size > 0;
     this.disconnect();
+    this.ending = this.finishHangUp().finally(() => {
+      this.ending = null;
+    });
+    return this.ending;
+  }
+
+  private async finishHangUp() {
+    if (this.settlingTasks) {
+      this.update({ phase: "saving", error: null });
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([
+        Promise.allSettled(this.pendingTasks),
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, 3000);
+        }),
+      ]);
+      clearTimeout(timer);
+      this.settlingTasks = false;
+    }
     await this.saveTranscript();
   }
 
@@ -530,11 +597,7 @@ export class VoiceConversation {
       return;
     }
     this.update({ phase: "saving", error: null });
-    const record = fitVoiceConversationRecord({
-      id: this.sessionId,
-      turns: this.state.transcript,
-      tasks: this.state.tasks,
-    });
+    const record = this.fittedRecord();
     this.saving = this.dependencies
       .finish(this.sessionId, this.transcriptText(record.turns), record)
       .then(() => {

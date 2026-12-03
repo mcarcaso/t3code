@@ -3,6 +3,7 @@ import * as HttpServer from "effect/http/HttpServer";
 import { it } from "@effect/vitest";
 import {
   AuthOrchestrationOperateScope,
+  AuthFilesystemReadScope,
   AuthSettingsWriteScope,
   DEFAULT_LIVE_VOICE_PREFERENCES,
   AuthSessionId,
@@ -49,7 +50,7 @@ it.effect(
                 preferences: DEFAULT_LIVE_VOICE_PREFERENCES,
               }),
               updateSettings: () => Effect.void,
-              bootstrap: () =>
+              bootstrap: (_threadId, options) =>
                 Effect.succeed({
                   grant: {
                     _tag: "openai",
@@ -57,7 +58,9 @@ it.effect(
                     model: "gpt-realtime-2.1",
                     voice: "marin",
                   },
-                  instructions: "Test",
+                  instructions: options?.includeWorkspaceInstructions
+                    ? "Workspace instructions"
+                    : "Test",
                   history: [],
                 }),
             }),
@@ -88,5 +91,9 @@ it.effect(
       expect(bootstrap.status).toBe(200);
       const body = yield* Effect.promise(() => bootstrap.text());
       expect(body).toContain("ephemeral-fixture");
+      expect(body).not.toContain("Workspace instructions");
+      scopes.add(AuthFilesystemReadScope);
+      const withFileScope = yield* call("bootstrap", { threadId: "chat-1" });
+      expect(yield* Effect.promise(() => withFileScope.text())).toContain("Workspace instructions");
     }).pipe(Effect.scoped),
 );

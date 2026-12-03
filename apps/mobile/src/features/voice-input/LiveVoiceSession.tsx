@@ -62,6 +62,13 @@ function notifyVisibility() {
   for (const listener of visibilityListeners) listener();
 }
 
+export function useVoiceCallInProgress() {
+  return useSyncExternalStore(liveVoiceSession.subscribe, () => {
+    const phase = liveVoiceSession.snapshot().state?.phase;
+    return phase === "connecting" || phase === "listening" || phase === "speaking";
+  });
+}
+
 export function useVoiceModeActive(environmentId: string, threadId: string) {
   return useSyncExternalStore(liveVoiceSession.subscribe, () => {
     const { session, state } = liveVoiceSession.snapshot();

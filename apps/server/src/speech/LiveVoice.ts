@@ -19,7 +19,6 @@ import * as DateTime from "effect/DateTime";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import { HttpClient } from "effect/http";
 import * as ServerSettings from "../serverSettings.ts";
@@ -27,7 +26,10 @@ import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import { requireSettingsSecret } from "../secrets/settingsSecretValue.ts";
-import * as Path from "effect/Path";
+import * as Semaphore from "effect/Semaphore";
+import { WorkspaceFileSystem } from "../workspace/WorkspaceFileSystem.ts";
+import { CommandReceiptStoreV2 } from "../orchestration-v2/CommandReceiptStore.ts";
+import { contextBoundaryOrdinal } from "../orchestration-v2/contextBoundary.ts";
 import * as NodeCrypto from "node:crypto";
 import { isActiveRun } from "../orchestration-v2/CommandPolicy.ts";
 import { liveVoiceEngineAdapters } from "./liveVoiceEngines.ts";
@@ -37,7 +39,10 @@ export class LiveVoice extends Context.Service<
   {
     readonly configuration: Effect.Effect<LiveVoiceConfiguration, LiveVoiceError>;
     readonly updateSettings: (input: LiveVoiceSettingsInput) => Effect.Effect<void, LiveVoiceError>;
-    readonly bootstrap: (threadId: ThreadId) => Effect.Effect<LiveVoiceBootstrap, LiveVoiceError>;
+    readonly bootstrap: (
+      threadId: ThreadId,
+      options?: { readonly includeWorkspaceInstructions: boolean },
+    ) => Effect.Effect<LiveVoiceBootstrap, LiveVoiceError>;
     readonly task: (input: LiveVoiceTaskInput) => Effect.Effect<LiveVoiceTask, LiveVoiceError>;
     readonly taskStatus: (
       threadId: ThreadId,
@@ -92,8 +97,9 @@ export const layer = Layer.effect(
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     const projects = yield* ProjectService.ProjectService;
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
+    const workspaceFiles = yield* WorkspaceFileSystem;
+    const receipts = yield* CommandReceiptStoreV2;
+    const taskDispatch = yield* Semaphore.make(1);
     const configuration = settings.getSettings.pipe(
       Effect.map((value) => ({
         configured: Boolean(
@@ -124,12 +130,47 @@ export const layer = Layer.effect(
         .getThreadRecords(threadId, fields, filter)
         .pipe(Effect.mapError(threadUnavailable));
     });
+    const bootstrapHistory = Effect.fn("LiveVoice.bootstrapHistory")(function* (
+      threadId: ThreadId,
+    ) {
+      const { runs } = yield* readRecords(threadId, ["runs"], { freshContextOnly: true });
+      const { turnItems } = runs.length
+        ? yield* readRecords(threadId, ["turnItems"], {
+            turnItemRunIds: runs.map((run) => run.id),
+            turnItemTypes: ["user_message"],
+          })
+        : { turnItems: [] };
+      const boundary = contextBoundaryOrdinal({ runs, turnItems });
+      const boundaryRun = runs.find((run) => run.ordinal === boundary);
+      return yield* readRecords(threadId, ["messages"], {
+        messageRoles: ["user", "assistant"],
+        recentMessageLimit: 30,
+        messageContextBoundary: boundaryRun,
+      });
+    });
+    const workspaceInstructions = Effect.fn("LiveVoice.workspaceInstructions")(function* (
+      projectId: Parameters<typeof projects.getById>[0],
+    ) {
+      const project = yield* projects.getById(projectId).pipe(Effect.mapError(unavailable));
+      if (Option.isNone(project)) return "";
+      const cwd = project.value.workspaceRoot;
+      const anchors = yield* Effect.forEach(
+        ["SOUL.md", "USER.md"],
+        (name) =>
+          workspaceFiles.readFile({ cwd, relativePath: name, allowMissing: true }).pipe(
+            Effect.map(
+              ({ contents }) => `
+<${name}>${contents.slice(0, 6000)}</${name}>`,
+            ),
+            Effect.orElseSucceed(() => ""),
+          ),
+        { concurrency: "unbounded" },
+      );
+      return anchors.join("");
+    });
     const bootstrap = Effect.fn("LiveVoice.bootstrap")(
-      function* (threadId: ThreadId) {
+      function* (threadId: ThreadId, options?: { readonly includeWorkspaceInstructions: boolean }) {
         const thread = yield* readThread(threadId);
-        const { messages } = yield* readRecords(threadId, ["messages"], {
-          messageRoles: ["user", "assistant"],
-        });
         const current = yield* settings.getSettings.pipe(Effect.mapError(unavailable));
         const preferences = current.liveVoicePreferences;
         const { engine } = preferences;
@@ -140,20 +181,18 @@ export const layer = Layer.effect(
           Effect.mapError(unavailable),
         );
         const now = yield* DateTime.now;
-        const grant = yield* liveVoiceEngineAdapters[engine]
-          .grant({ key, preferences })
-          .pipe(Effect.provideService(HttpClient.HttpClient, http));
-        const project = yield* projects
-          .getById(thread.projectId)
-          .pipe(Effect.mapError(unavailable));
-        let anchors = "";
-        if (Option.isSome(project)) {
-          for (const name of ["SOUL.md", "USER.md"]) {
-            const file = path.join(project.value.workspaceRoot, name);
-            const text = yield* fs.readFileString(file).pipe(Effect.orElseSucceed(() => ""));
-            anchors += `\n<${name}>${text.slice(0, 6000)}</${name}>`;
-          }
-        }
+        const [grant, { messages }, anchors] = yield* Effect.all(
+          [
+            liveVoiceEngineAdapters[engine]
+              .grant({ key, preferences })
+              .pipe(Effect.provideService(HttpClient.HttpClient, http)),
+            bootstrapHistory(threadId),
+            options?.includeWorkspaceInstructions
+              ? workspaceInstructions(thread.projectId)
+              : Effect.succeed(""),
+          ],
+          { concurrency: "unbounded" },
+        );
         const history: Array<{ role: "user" | "assistant"; text: string }> = [];
         let remaining = 12_000;
         for (const message of [...messages].reverse()) {
@@ -197,17 +236,14 @@ export const layer = Layer.effect(
     ): Effect.fn.Return<LiveVoiceTask, LiveVoiceError> {
       yield* readTaskThread(threadId, taskThreadId);
       const messageId = MessageId.make(voiceTaskMessageId(id));
-      // Polled every second per task, so it reads the task's rows instead of the whole thread.
-      const { messages, runs } = yield* readRecords(taskThreadId, ["messages", "runs"], {
+      const { messages } = yield* readRecords(taskThreadId, ["messages"], {
         messageIds: [messageId],
       });
-      const message = messages[0];
-      // A request that started work owns its run; one added to running work joins that run.
+      const runId = messages[0]?.runId;
       const run =
-        runs.find((candidate) => candidate.userMessageId === messageId) ??
-        (message?.runId == null
+        runId == null
           ? undefined
-          : runs.find((candidate) => candidate.id === message.runId));
+          : (yield* readRecords(taskThreadId, ["runs"], { runIds: [runId] })).runs[0];
       const location = {
         threadId: taskThreadId,
         sideChat: taskThreadId !== threadId,
@@ -300,41 +336,55 @@ export const layer = Layer.effect(
           Effect.orElseSucceed(() => threadId),
         );
     });
-    const task = Effect.fn("LiveVoice.task")(function* (input: LiveVoiceTaskInput) {
-      const context = {
-        version: 1 as const,
-        records: [],
-        voiceTask: { id: input.id, question: input.question },
-      };
-      if (input.mode === "add") {
-        const target = input.targetThreadId ?? input.threadId;
-        yield* readTaskThread(input.threadId, target);
+    const task = Effect.fn("LiveVoice.task")(
+      function* (input: LiveVoiceTaskInput) {
+        const existing = yield* receipts
+          .getByCommandId(CommandId.make(voiceTaskMessageId(input.id)))
+          .pipe(Effect.mapError(unavailable));
+        if (Option.isSome(existing)) {
+          if (
+            existing.value.commandType !== "message.dispatch" ||
+            existing.value.status !== "accepted"
+          )
+            return yield* unavailable();
+          return yield* taskStatus(input.threadId, input.id, existing.value.threadId);
+        }
+        const context = {
+          version: 1 as const,
+          records: [],
+          voiceTask: { id: input.id, question: input.question },
+        };
+        if (input.mode === "add") {
+          const target = input.targetThreadId ?? input.threadId;
+          yield* readTaskThread(input.threadId, target);
+          yield* dispatch({
+            threadId: target,
+            id: input.id,
+            text: `Additional instruction from the owner's live voice conversation for the work in progress in this chat. Fold it into the current work, or do it next if the current work has finished.\n\n${input.question}${reportBackInstruction(input.threadId, target)}\n\nPrior voice transcript for context only. Voice companion claims are provisional and user speech may contain transcription errors.\n${input.transcript}`,
+            context,
+            steer: true,
+          });
+          return yield* taskStatus(input.threadId, input.id, target);
+        }
+        const target = yield* startTarget(input.threadId, input.id, input.question);
         yield* dispatch({
           threadId: target,
           id: input.id,
-          text: `Additional instruction from the owner's live voice conversation for the work in progress in this chat. Fold it into the current work, or do it next if the current work has finished.\n\n${input.question}${reportBackInstruction(input.threadId, target)}\n\nPrior voice transcript for context only. Voice companion claims are provisional and user speech may contain transcription errors.\n${input.transcript}`,
+          text: `Request from the owner's live voice conversation. Complete this request using the current chat's tools and permissions.\n\n${input.question}${reportBackInstruction(input.threadId, target)}\n\nPrior voice transcript for context only. Voice companion claims are provisional and user speech may contain transcription errors.\n${input.transcript}`,
           context,
-          steer: true,
+          steer: false,
         });
         return yield* taskStatus(input.threadId, input.id, target);
-      }
-      const target = yield* startTarget(input.threadId, input.id, input.question);
-      yield* dispatch({
-        threadId: target,
-        id: input.id,
-        text: `Request from the owner's live voice conversation. Complete this request using the current chat's tools and permissions.\n\n${input.question}${reportBackInstruction(input.threadId, target)}\n\nPrior voice transcript for context only. Voice companion claims are provisional and user speech may contain transcription errors.\n${input.transcript}`,
-        context,
-        steer: false,
-      });
-      return yield* taskStatus(input.threadId, input.id, target);
-    });
+      },
+      (effect) => taskDispatch.withPermit(effect),
+    );
     const finish = Effect.fn("LiveVoice.finish")(function* (input: {
       readonly threadId: ThreadId;
       readonly id: string;
       readonly transcript: string;
       readonly conversation?: VoiceConversationRecord | undefined;
     }) {
-      if (!input.transcript.trim()) return;
+      if (!input.transcript.trim() && !input.conversation?.tasks.length) return;
       yield* readThread(input.threadId);
       yield* orchestrator
         .dispatch({

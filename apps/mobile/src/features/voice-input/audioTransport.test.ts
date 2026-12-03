@@ -6,6 +6,7 @@ const audio = vi.hoisted(() => ({
     | ((event: { buffer: { getChannelData(channel: number): Float32Array } }) => void),
   engineRunning: true,
   enqueue: vi.fn(),
+  decode: vi.fn(async (_base64: string) => ({})),
   pause: vi.fn(),
   resume: vi.fn(),
   clear: vi.fn(),
@@ -22,6 +23,8 @@ vi.mock("react-native-audio-api", () => ({
     requestRecordingPermissions: async () => "Granted",
     setSystemOptions: vi.fn(),
     setAudioSessionActivity: audio.sessionActivity,
+    observeAudioInterruptions: vi.fn(),
+    addSystemEventListener: () => ({ remove: vi.fn() }),
   },
   AudioContext: class {
     async resume() {
@@ -36,9 +39,7 @@ vi.mock("react-native-audio-api", () => ({
         stop: audio.queueStop,
       };
     }
-    async decodePCMInBase64() {
-      return {};
-    }
+    decodePCMInBase64 = audio.decode;
     close = audio.closeContext;
   },
   AudioRecorder: class {
@@ -64,6 +65,18 @@ vi.mock("react-native-audio-api", () => ({
     stop = audio.stop;
   },
 }));
+vi.mock("expo-audio", () => ({
+  AudioModule: {},
+  setAudioModeAsync: vi.fn(),
+  setIsAudioActiveAsync: vi.fn(),
+}));
+vi.mock("expo-keep-awake", () => ({
+  activateKeepAwakeAsync: vi.fn(async () => {}),
+  deactivateKeepAwake: vi.fn(),
+}));
+vi.mock("react-native", () => ({
+  AppState: { addEventListener: () => ({ remove: vi.fn() }) },
+}));
 import { createLiveVoiceAudioTransport } from "./audioTransport";
 
 const config = {
@@ -73,6 +86,9 @@ const config = {
   outputSampleRate: 24_000,
 } as const;
 
+const createTransport = (input = vi.fn()) =>
+  createLiveVoiceAudioTransport(input, config, new AbortController().signal, vi.fn());
+
 beforeEach(() => {
   vi.clearAllMocks();
   audio.startResult = { status: "success" };
@@ -80,7 +96,7 @@ beforeEach(() => {
 
 it("mutes microphone transmission while playback keeps running, and resumes capture without restarting the engine", async () => {
   const input = vi.fn();
-  const transport = await createLiveVoiceAudioTransport(input, config);
+  const transport = await createTransport(input);
   const buffer = { getChannelData: () => new Float32Array([0.5, -0.5]) };
   try {
     audio.input?.({ buffer });
@@ -103,22 +119,35 @@ it("mutes microphone transmission while playback keeps running, and resumes capt
 
 it("releases the audio session, context, queue and recorder when the recorder fails to start", async () => {
   audio.startResult = { status: "error", message: "Recorder unavailable" };
-  await expect(createLiveVoiceAudioTransport(vi.fn(), config)).rejects.toThrow(
-    "Recorder unavailable",
-  );
+  await expect(createTransport()).rejects.toThrow("Recorder unavailable");
   expect(audio.input).toBeNull();
   expect(audio.stop).toHaveBeenCalledTimes(1);
   expect(audio.queueStop).toHaveBeenCalledTimes(1);
   expect(audio.closeContext).toHaveBeenCalledTimes(1);
-  expect(audio.sessionActivity.mock.calls).toEqual([[true], [false]]);
+  await vi.waitFor(() => expect(audio.sessionActivity.mock.calls).toEqual([[true], [false]]));
 });
 
 it("releases each native resource once when closed", async () => {
-  const transport = await createLiveVoiceAudioTransport(vi.fn(), config);
+  const transport = await createTransport();
   transport.close();
   transport.close();
   expect(audio.stop).toHaveBeenCalledTimes(1);
   expect(audio.queueStop).toHaveBeenCalledTimes(1);
   expect(audio.closeContext).toHaveBeenCalledTimes(1);
-  expect(audio.sessionActivity.mock.calls).toEqual([[true], [false]]);
+  await vi.waitFor(() => expect(audio.sessionActivity.mock.calls).toEqual([[true], [false]]));
+});
+
+it("keeps late decoded audio from re-entering an interrupted playback queue", async () => {
+  const first = Promise.withResolvers<object>();
+  audio.decode.mockReturnValueOnce(first.promise);
+  const transport = await createTransport();
+  const played = transport.play("first");
+  await vi.waitFor(() => expect(audio.decode).toHaveBeenCalledWith("first", 24000, 1, true));
+  transport.interrupt();
+  first.resolve({});
+  await played;
+  expect(audio.enqueue).not.toHaveBeenCalled();
+  await transport.play("next");
+  expect(audio.enqueue).toHaveBeenCalledTimes(1);
+  transport.close();
 });

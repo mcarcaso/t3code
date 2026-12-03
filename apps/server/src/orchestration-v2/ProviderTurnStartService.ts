@@ -1659,6 +1659,9 @@ export const layer: Layer.Layer<
           const createdAt = yield* DateTime.now;
           const history = yield* projectionStore.getTurnStartHistory(input.threadId);
           const boundary = contextBoundaryOrdinal({ runs: projection.runs, turnItems: history });
+          const boundaryTime = projection.runs.find(
+            (source) => source.ordinal === boundary,
+          )?.requestedAt;
           const from = Math.max(1, boundary);
           const handoff = yield* contextHandoffService.prepareProviderHandoff({
             threadId: projection.thread.id,
@@ -1680,7 +1683,12 @@ export const layer: Layer.Layer<
                 : []),
               ...history.filter((item) =>
                 item.runId === null
-                  ? boundary === 0
+                  ? boundary === 0 ||
+                    (item.type === "user_message" &&
+                      item.context?.voiceConversation !== undefined &&
+                      boundaryTime !== undefined &&
+                      item.startedAt !== null &&
+                      DateTime.isGreaterThanOrEqualTo(item.startedAt, boundaryTime))
                   : projection.runs.some(
                       (source) =>
                         source.id === item.runId &&

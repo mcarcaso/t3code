@@ -1,4 +1,8 @@
-import { InlineLiveVoiceControls, useVoiceModeActive } from "../voice-input/LiveVoiceSession";
+import {
+  InlineLiveVoiceControls,
+  useVoiceCallInProgress,
+  useVoiceModeActive,
+} from "../voice-input/LiveVoiceSession";
 import { LiveVoiceButton } from "../voice-input/LiveVoiceDialog";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
@@ -267,6 +271,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   const gt = useGT();
   const messages = useMessages();
   const voiceModeActive = useVoiceModeActive(props.environmentId, props.selectedThread.id);
+  const voiceCallInProgress = useVoiceCallInProgress();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- dismisses the native keyboard when voice controls replace the editor
   useEffect(() => {
     if (voiceModeActive) Keyboard.dismiss();
@@ -737,6 +742,25 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     </View>
   );
 
+  const liveVoiceButton =
+    !props.isDraft && !hasContent && queuedEdit === null ? (
+      <LiveVoiceButton
+        size={usesLargeControls ? "large" : "regular"}
+        environmentId={props.environmentId}
+        threadId={props.selectedThread.id}
+        disabled={!props.canOperateThread}
+      />
+    ) : null;
+  const stopAgentButton = (
+    <ComposerActionButton
+      size={usesLargeControls ? "large" : "regular"}
+      accessibilityLabel={gt`Stop agent`}
+      icon="stop.fill"
+      variant="danger"
+      disabled={!props.canOperateThread}
+      onPress={props.onStopThread}
+    />
+  );
   if (voiceModeActive) {
     return (
       <Animated.View
@@ -747,12 +771,18 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
           paddingBottom: (props.bottomInset ?? 0) + THREAD_COMPOSER_BOTTOM_GUTTER,
         }}
       >
-        <View className="w-full self-center" style={{ maxWidth: props.contentMaxWidth }}>
-          <InlineLiveVoiceControls
-            environmentId={props.environmentId}
-            threadId={props.selectedThread.id}
-            composer
-          />
+        <View
+          className="w-full self-center flex-row items-center gap-2"
+          style={{ maxWidth: props.contentMaxWidth }}
+        >
+          <View className="min-w-0 flex-1">
+            <InlineLiveVoiceControls
+              environmentId={props.environmentId}
+              threadId={props.selectedThread.id}
+              composer
+            />
+          </View>
+          {props.canStopThread ? stopAgentButton : null}
         </View>
       </Animated.View>
     );
@@ -1107,19 +1137,15 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                   size={usesLargeControls ? "large" : "regular"}
                   state={voiceInput.state}
                   isAvailable={voiceInput.isAvailable}
-                  disabled={isSubmissionLocked}
+                  disabled={isSubmissionLocked || voiceCallInProgress}
                   onStart={voiceInput.start}
                   onCancel={voiceInput.cancel}
                 />
                 {showStopAction ? (
-                  <ComposerActionButton
-                    size={usesLargeControls ? "large" : "regular"}
-                    accessibilityLabel={gt`Stop agent`}
-                    icon="stop.fill"
-                    variant="danger"
-                    disabled={!props.canOperateThread}
-                    onPress={props.onStopThread}
-                  />
+                  <>
+                    {liveVoiceButton}
+                    {stopAgentButton}
+                  </>
                 ) : showResumeAction ? (
                   <ComposerActionButton
                     size={usesLargeControls ? "large" : "regular"}
@@ -1128,13 +1154,8 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                     disabled={!props.canOperateThread || resumingQueue}
                     onPress={() => void handleResumeQueue()}
                   />
-                ) : !props.isDraft && !hasContent && queuedEdit === null ? (
-                  <LiveVoiceButton
-                    size={usesLargeControls ? "large" : "regular"}
-                    environmentId={props.environmentId}
-                    threadId={props.selectedThread.id}
-                    disabled={!props.canOperateThread}
-                  />
+                ) : liveVoiceButton ? (
+                  liveVoiceButton
                 ) : (
                   <SendActionButton
                     size={usesLargeControls ? "large" : "regular"}
@@ -1184,20 +1205,16 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                     state={voiceInput.state}
                     presentation={voicePresentation}
                     isAvailable={voiceInput.isAvailable}
-                    disabled={isSubmissionLocked}
+                    disabled={isSubmissionLocked || voiceCallInProgress}
                     onStart={voiceInput.start}
                     onConfirm={voiceInput.stop}
                     onCancel={voiceInput.cancel}
                   />
                   {showStopAction ? (
-                    <ComposerActionButton
-                      size={usesLargeControls ? "large" : "regular"}
-                      accessibilityLabel={gt`Stop agent`}
-                      icon="stop.fill"
-                      variant="danger"
-                      disabled={!props.canOperateThread}
-                      onPress={props.onStopThread}
-                    />
+                    <>
+                      {liveVoiceButton}
+                      {stopAgentButton}
+                    </>
                   ) : showResumeAction && voicePresentation.showsSend ? (
                     <ComposerActionButton
                       size={usesLargeControls ? "large" : "regular"}
@@ -1206,16 +1223,8 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                       disabled={!props.canOperateThread || resumingQueue}
                       onPress={() => void handleResumeQueue()}
                     />
-                  ) : voicePresentation.showsSend &&
-                    !props.isDraft &&
-                    !hasContent &&
-                    queuedEdit === null ? (
-                    <LiveVoiceButton
-                      size={usesLargeControls ? "large" : "regular"}
-                      environmentId={props.environmentId}
-                      threadId={props.selectedThread.id}
-                      disabled={!props.canOperateThread}
-                    />
+                  ) : voicePresentation.showsSend && liveVoiceButton ? (
+                    liveVoiceButton
                   ) : voicePresentation.showsSend ? (
                     <SendActionButton
                       size={usesLargeControls ? "large" : "regular"}

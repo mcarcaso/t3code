@@ -12,7 +12,13 @@ export type LiveVoiceEvent =
   /** Starts and stops of each side's speech; announcements wait for both to be quiet. */
   | { type: "speech_activity"; role: "user" | "assistant"; active: boolean }
   /** The whole turn so far each time; `final: false` replaces it on the next update. */
-  | { type: "transcript"; role: "user" | "assistant"; text: string; final?: boolean }
+  | {
+      type: "transcript";
+      role: "user" | "assistant";
+      text: string;
+      final?: boolean;
+      turnIndex?: number;
+    }
   /** Emit each call once; `input` is the decoded arguments object. */
   | { type: "tool_call"; name: string; callId: string; input: unknown };
 
@@ -64,6 +70,8 @@ export interface LiveVoiceAudioConfig {
 export type LiveVoiceAudioFactory = (
   onInput: (base64Pcm: string) => void,
   config: LiveVoiceAudioConfig,
+  signal: AbortSignal,
+  onError: (message: string | Msg) => void,
 ) => Promise<LiveVoiceAudioTransport>;
 
 export interface LiveVoiceAudioTransport {

@@ -6,17 +6,24 @@ import type { LiveVoiceEngine } from "./types.ts";
 
 const PROVIDER = LIVE_VOICE_ENGINES.openai.name;
 
-interface RealtimeMessage {
-  call_id?: string;
+interface RealtimeItem {
+  id?: string;
+  type?: string;
+  role?: string;
   name?: string;
+  call_id?: string;
   arguments?: string;
+  status?: string;
+}
+
+interface RealtimeMessage {
   type: string;
   item_id?: string;
   content_index?: number;
   delta?: string;
   transcript?: string;
-  item?: { type?: string; name?: string; call_id?: string; arguments?: string };
-  response?: { status?: string };
+  item?: RealtimeItem;
+  response?: { status?: string; output?: RealtimeItem[] };
   error?: { code?: string; event_id?: string };
 }
 
@@ -53,8 +60,30 @@ export const openaiRealtimeVoice: LiveVoiceEngine<"openai"> = {
         optionalRequests.delete(optionalRequests.keys().next().value!);
       return id;
     };
-    const userTranscripts = new Map<string, string>();
-    let assistantTranscript = "";
+    const transcripts = new Map<string, { text: string; turnIndex: number }>();
+    let nextTurnIndex = 0;
+    const transcriptFor = (role: "user" | "assistant", itemId: string = role) => {
+      const id = `${role}:${itemId}`;
+      let entry = transcripts.get(id);
+      if (!entry) {
+        entry = { text: "", turnIndex: ++nextTurnIndex };
+        transcripts.set(id, entry);
+      }
+      return { id, entry };
+    };
+    const emitTranscript = (role: "user" | "assistant", event: RealtimeMessage, final: boolean) => {
+      const { id, entry } = transcriptFor(role, event.item_id);
+      entry.text = event.transcript || entry.text + (event.delta ?? "");
+      if (entry.text)
+        options.onEvent({
+          type: "transcript",
+          role,
+          text: entry.text,
+          turnIndex: entry.turnIndex,
+          final,
+        });
+      if (final) transcripts.delete(id);
+    };
     let playbackItem: {
       id: string;
       contentIndex: number;
@@ -98,6 +127,8 @@ export const openaiRealtimeVoice: LiveVoiceEngine<"openai"> = {
         send({ type: "input_audio_buffer.append", audio: base64Pcm });
       },
       { encoding: "pcm16le", channels: 1, inputSampleRate: 24_000, outputSampleRate: 24_000 },
+      options.signal,
+      options.onError,
     );
     const close = () => {
       if (closed) return;
@@ -203,45 +234,30 @@ export const openaiRealtimeVoice: LiveVoiceEngine<"openai"> = {
           break;
         }
         case "input_audio_buffer.speech_stopped":
+          if (event.item_id) transcriptFor("user", event.item_id);
           options.onEvent({ type: "speech_activity", role: "user", active: false });
           break;
-        case "conversation.item.input_audio_transcription.delta": {
-          const id = event.item_id ?? "input";
-          const text = (userTranscripts.get(id) ?? "") + (event.delta ?? "");
-          userTranscripts.set(id, text);
-          if (text) options.onEvent({ type: "transcript", role: "user", text, final: false });
+        case "response.output_item.added":
+          if (event.item?.role === "assistant" && event.item.id)
+            transcriptFor("assistant", event.item.id);
           break;
-        }
-        case "conversation.item.input_audio_transcription.completed": {
-          const id = event.item_id ?? "input";
-          const text = event.transcript ?? userTranscripts.get(id);
-          userTranscripts.delete(id);
-          if (text) options.onEvent({ type: "transcript", role: "user", text, final: true });
+        case "conversation.item.input_audio_transcription.delta":
+          emitTranscript("user", event, false);
           break;
-        }
+        case "conversation.item.input_audio_transcription.completed":
+        case "conversation.item.input_audio_transcription.failed":
+          emitTranscript("user", event, true);
+          break;
         case "response.created":
           responseActive = true;
           break;
         case "response.audio_transcript.delta":
         case "response.output_audio_transcript.delta":
-          assistantTranscript += event.delta ?? "";
-          options.onEvent({
-            type: "transcript",
-            role: "assistant",
-            text: assistantTranscript,
-            final: false,
-          });
+          emitTranscript("assistant", event, false);
           break;
         case "response.audio_transcript.done":
         case "response.output_audio_transcript.done":
-          if (event.transcript ?? assistantTranscript)
-            options.onEvent({
-              type: "transcript",
-              role: "assistant",
-              text: event.transcript ?? assistantTranscript,
-              final: true,
-            });
-          assistantTranscript = "";
+          emitTranscript("assistant", event, true);
           break;
         case "response.audio.delta":
         case "response.output_audio.delta": {
@@ -275,35 +291,6 @@ export const openaiRealtimeVoice: LiveVoiceEngine<"openai"> = {
           );
           break;
         }
-        case "response.function_call_arguments.done":
-          if (event.call_id && event.name && !tools.has(event.call_id)) {
-            tools.add(event.call_id);
-            options.onEvent({
-              type: "tool_call",
-              callId: event.call_id,
-              name: event.name,
-              input: toolInput(event.arguments),
-            });
-          }
-          break;
-        case "response.output_item.done": {
-          const item = event.item;
-          if (
-            item?.type === "function_call" &&
-            item.call_id &&
-            item.name &&
-            !tools.has(item.call_id)
-          ) {
-            tools.add(item.call_id);
-            options.onEvent({
-              type: "tool_call",
-              callId: item.call_id,
-              name: item.name,
-              input: toolInput(item.arguments),
-            });
-          }
-          break;
-        }
         case "response.done":
           responseActive = false;
           if (event.response?.status === "failed") {
@@ -312,6 +299,27 @@ export const openaiRealtimeVoice: LiveVoiceEngine<"openai"> = {
               msg`${{ provider: PROVIDER }} voice response failed. Check your account balance and model access.`,
             );
             break;
+          }
+          // Streaming "done" events also arrive for interrupted responses. Dispatch only
+          // the completed response's final function calls.
+          if (event.response?.status === "completed") {
+            for (const item of event.response.output ?? []) {
+              if (
+                item.type !== "function_call" ||
+                item.status === "incomplete" ||
+                !item.call_id ||
+                !item.name ||
+                tools.has(item.call_id)
+              )
+                continue;
+              tools.add(item.call_id);
+              options.onEvent({
+                type: "tool_call",
+                callId: item.call_id,
+                name: item.name,
+                input: toolInput(item.arguments),
+              });
+            }
           }
           flushResponses();
           break;
@@ -323,9 +331,14 @@ export const openaiRealtimeVoice: LiveVoiceEngine<"openai"> = {
           ) {
             const instructions = optionalRequests.get(eventId);
             optionalRequests.delete(eventId);
-            // A response the server already started answers this one; retry its instructions after.
-            if (event.error?.code === "conversation_already_has_active_response" && instructions)
-              responseRequests.unshift(instructions);
+            if (instructions !== undefined && instructions !== null) {
+              if (event.error?.code === "conversation_already_has_active_response") {
+                responseRequests.unshift(instructions);
+              } else {
+                responseActive = false;
+                flushResponses();
+              }
+            }
             break;
           }
           close();

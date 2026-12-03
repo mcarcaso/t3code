@@ -58,12 +58,17 @@ it("maps OpenAI Realtime audio, transcripts and agent calls through the common s
       onEvent,
       onError,
     });
-    expect(createAudio).toHaveBeenCalledWith(expect.any(Function), {
-      encoding: "pcm16le",
-      channels: 1,
-      inputSampleRate: 24000,
-      outputSampleRate: 24000,
-    });
+    expect(createAudio).toHaveBeenCalledWith(
+      expect.any(Function),
+      {
+        encoding: "pcm16le",
+        channels: 1,
+        inputSampleRate: 24000,
+        outputSampleRate: 24000,
+      },
+      abort.signal,
+      onError,
+    );
     const socket = Socket.current;
     const receive = (event: unknown) => socket.onmessage?.({ data: JSON.stringify(event) });
     const sent = () => socket.send.mock.calls.map(([value]) => JSON.parse(value));
@@ -121,6 +126,7 @@ it("maps OpenAI Realtime audio, transcripts and agent calls through the common s
       type: "transcript",
       role: "user",
       text: "Check RAM",
+      turnIndex: expect.any(Number),
       final: true,
     });
     receive({ type: "response.created" });
@@ -135,6 +141,10 @@ it("maps OpenAI Realtime audio, transcripts and agent calls through the common s
     };
     receive({ ...tool.item, type: "response.function_call_arguments.done" });
     receive(tool);
+    receive({ type: "response.done", response: { status: "cancelled", output: [tool.item] } });
+    expect(onEvent.mock.calls.filter(([event]) => event.type === "tool_call")).toEqual([]);
+    receive({ type: "response.created" });
+    receive({ type: "response.done", response: { status: "completed", output: [tool.item] } });
     expect(onEvent.mock.calls.filter(([event]) => event.type === "tool_call")).toEqual([
       [
         {
@@ -145,6 +155,7 @@ it("maps OpenAI Realtime audio, transcripts and agent calls through the common s
         },
       ],
     ]);
+    receive({ type: "response.created" });
     session.submitToolResult("call-1", { status: "queued" }, "");
     expect(sent().at(-1)).toMatchObject({
       type: "conversation.item.create",
@@ -174,6 +185,7 @@ it("maps OpenAI Realtime audio, transcripts and agent calls through the common s
       type: "transcript",
       role: "assistant",
       text: "Queued.",
+      turnIndex: expect.any(Number),
       final: true,
     });
     session.setSpeakerMuted(false);
@@ -207,6 +219,16 @@ it("maps OpenAI Realtime audio, transcripts and agent calls through the common s
     expect(sent().at(-1)).toMatchObject({
       type: "response.create",
       response: { instructions: expect.stringContaining("Announce the verified result") },
+    });
+    const rejectedResponse = sent().at(-1);
+    receive({
+      type: "error",
+      error: { code: "invalid_request_error", event_id: rejectedResponse.event_id },
+    });
+    session.requestResponse("Announce the next result");
+    expect(sent().at(-1)).toMatchObject({
+      type: "response.create",
+      response: { instructions: expect.stringContaining("Announce the next result") },
     });
     abort.abort();
     expect(audio.close).toHaveBeenCalledTimes(1);

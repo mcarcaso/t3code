@@ -10,6 +10,7 @@ import {
 } from "@t3tools/contracts";
 import {
   liveVoiceDependencies,
+  liveVoiceErrorText,
   liveVoiceSession,
   pendingVoiceSaveKey,
   readPendingVoiceSave,
@@ -18,9 +19,13 @@ import {
   type PendingVoiceSaveStore,
 } from "@t3tools/client-runtime/live-voice";
 import { getLiveVoiceConfiguration } from "@t3tools/client-runtime/voice-input";
-import { usePreparedConnection, useEnvironmentScope } from "../../state/session";
+import {
+  readPreparedConnection,
+  usePreparedConnection,
+  useEnvironmentScope,
+} from "../../state/session";
 import { runEnvironmentSpeech } from "../../speech/runEnvironmentSpeech";
-import { createLiveVoiceAudioTransport } from "../../speech/audioTransport";
+import { beginLiveVoiceAudio } from "../../speech/audioTransport";
 import { Button } from "../ui/button";
 import {
   Dialog,
@@ -31,7 +36,7 @@ import {
   DialogPanel,
   DialogFooter,
 } from "../ui/dialog";
-import { T, useGT } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 
 function localPendingStore(key: string): PendingVoiceSaveStore {
   return {
@@ -49,6 +54,7 @@ export function LiveVoiceButton({
   readonly threadId: ThreadId;
 }) {
   const gt = useGT();
+  const messages = useMessages();
   const prepared = Option.getOrNull(usePreparedConnection(environmentId));
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const navigate = useNavigate();
@@ -70,29 +76,43 @@ export function LiveVoiceButton({
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<PendingVoiceSave | null>(null);
   const environment = {
-    prepared,
+    getPrepared: () => readPreparedConnection(environmentId),
     threadId,
     store: localPendingStore(pendingVoiceSaveKey(environmentId, threadId)),
     run: runEnvironmentSpeech,
   };
-  const startVoice = () =>
-    liveVoiceSession.start(
-      environmentId,
-      threadId,
-      liveVoiceDependencies({
-        ...environment,
-        newId: randomUUID,
-        createAudio: createLiveVoiceAudioTransport,
-      }),
-    );
+  const startVoice = async (audio = beginLiveVoiceAudio()) => {
+    try {
+      await liveVoiceSession.start(
+        environmentId,
+        threadId,
+        liveVoiceDependencies({
+          ...environment,
+          newId: randomUUID,
+          prepareAudio: audio.prepare,
+          createAudio: audio.createAudio,
+        }),
+      );
+    } finally {
+      audio.close();
+    }
+  };
   const openVoice = async () => {
     if (starting || voiceRunning) return;
     setStarting(true);
     setError(null);
+    let audio: ReturnType<typeof beginLiveVoiceAudio> | undefined;
+    try {
+      audio = beginLiveVoiceAudio();
+    } catch (error) {
+      setError(messages(liveVoiceErrorText(error)));
+    }
     const stored = await readPendingVoiceSave(environment.store);
     setPending(stored);
     const ready = prepared
-      ? await runEnvironmentSpeech(getLiveVoiceConfiguration(prepared)).then(
+      ? await runEnvironmentSpeech(getLiveVoiceConfiguration(prepared), {
+          signal: AbortSignal.timeout(15_000),
+        }).then(
           ({ configured }) => configured,
           () => {
             setError(gt`Could not load voice configuration. Check the environment connection.`);
@@ -101,14 +121,18 @@ export function LiveVoiceButton({
         )
       : false;
     setConfigured(ready);
-    if (ready && !stored) {
-      const started = await startVoice().then(
+    if (ready && !stored && audio) {
+      const started = await startVoice(audio).then(
         () => true,
-        () => false,
+        (error: unknown) => {
+          setError(messages(liveVoiceErrorText(error)));
+          return false;
+        },
       );
       setStarting(false);
       if (started) return;
-      setError(gt`Could not start voice mode.`);
+    } else {
+      audio?.close();
     }
     setOpen(true);
     setStarting(false);
@@ -212,8 +236,8 @@ export function LiveVoiceButton({
               onClick={() => {
                 if (!prepared) return;
                 setOpen(false);
-                startVoice().catch(() => {
-                  setError(gt`Could not start voice mode.`);
+                startVoice().catch((error: unknown) => {
+                  setError(messages(liveVoiceErrorText(error)));
                   setOpen(true);
                 });
               }}

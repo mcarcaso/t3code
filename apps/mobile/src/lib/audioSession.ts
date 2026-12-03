@@ -1,7 +1,7 @@
 import { AudioModule, setAudioModeAsync, setIsAudioActiveAsync } from "expo-audio";
 
 type AudioSessionToken = {
-  readonly kind: "playback" | "recording";
+  readonly kind: "playback" | "recording" | "liveVoice";
   readonly onCancel?: () => void;
   readonly onRelease?: () => void;
   released: boolean;
@@ -47,7 +47,11 @@ export function acquireAudioSession(
   onRelease?: () => void,
 ) {
   const token: AudioSessionToken = { kind, onCancel, onRelease, released: false };
-  if (kind === "playback" && owner?.kind === "recording" && !owner.released) return token;
+  if (
+    !owner?.released &&
+    (owner?.kind === "liveVoice" || (kind === "playback" && owner?.kind === "recording"))
+  )
+    return token;
   const previous = owner;
   // Publish before cancelling the old player, including callbacks already queued by Expo.
   AudioModule.setAudioSessionOwner?.(true);
@@ -62,10 +66,18 @@ export function isAudioSessionOwner(token: AudioSessionToken): boolean {
 
 export function activateAudioSession(
   token: AudioSessionToken,
-  options: { readonly nativePlayback?: boolean; readonly allowBluetoothRecording?: boolean } = {},
+  options: {
+    readonly nativePlayback?: boolean;
+    readonly allowBluetoothRecording?: boolean;
+    readonly activateNative?: () => Promise<void>;
+  } = {},
 ): Promise<boolean> {
   return enqueue(async () => {
     if (!isAudioSessionOwner(token)) return false;
+    if (options.activateNative) {
+      await options.activateNative();
+      return isAudioSessionOwner(token);
+    }
     // Video configures and activates its own native session, including moviePlayback on iOS.
     if (options.nativePlayback) return true;
     await setAudioModeAsync({
@@ -83,11 +95,15 @@ export function activateAudioSession(
   });
 }
 
-export function releaseAudioSession(token: AudioSessionToken): Promise<void> {
+export function releaseAudioSession(
+  token: AudioSessionToken,
+  deactivateNative?: () => Promise<void>,
+): Promise<void> {
   token.released = true;
   return enqueue(async () => {
     if (owner !== token) return;
     try {
+      if (deactivateNative) await deactivateNative();
       if (token.kind === "recording") await setAudioModeAsync({ allowsRecording: false });
     } finally {
       if (owner === token) {

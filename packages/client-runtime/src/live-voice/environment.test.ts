@@ -32,7 +32,7 @@ function dependencies(respond: (path: string) => Response, store: PendingVoiceSa
   return {
     paths,
     voice: liveVoiceDependencies({
-      prepared: PREPARED,
+      getPrepared: () => PREPARED,
       threadId: ThreadId.make("thread-1"),
       store,
       newId: () => "id",

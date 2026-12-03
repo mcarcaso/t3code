@@ -3,6 +3,7 @@ import { encodePcm16Base64, resampleMonoPcm } from "@t3tools/client-runtime/live
 import type {
   LiveVoiceAudioTransport,
   LiveVoiceAudioConfig,
+  LiveVoiceAudioFactory,
 } from "@t3tools/client-runtime/live-voice";
 import {
   chooseRecordingMicrophone,
@@ -12,6 +13,7 @@ import {
 } from "./browserMicrophones";
 import { isSystemDefaultDeviceId, preferMicrophone } from "./microphoneOrder";
 import { requestMicrophone } from "./requestMicrophone";
+import workletUrl from "./liveVoiceWorklet.ts?worker&url";
 
 /** The live call's devices; an empty id means System default. */
 export interface LiveVoiceDevices {
@@ -81,12 +83,79 @@ function decodePcm16(base64: string): Float32Array {
   return samples;
 }
 
-export async function createLiveVoiceAudioTransport(
+type BrowserAudioInput = {
+  context: AudioContext;
+  microphoneId: string;
+  stream: MediaStream;
+};
+
+export function beginLiveVoiceAudio() {
+  const context = new AudioContext();
+  const resumed = context.resume();
+  void resumed.catch(() => {});
+  const setupAbort = new AbortController();
+  let input: BrowserAudioInput | undefined;
+  let transferred = false;
+  const close = () => {
+    if (setupAbort.signal.aborted || transferred) return;
+    setupAbort.abort();
+    input?.stream.getTracks().forEach((track) => track.stop());
+    input = undefined;
+    void context.close().catch(() => {});
+  };
+  const prepare = async (signal: AbortSignal) => {
+    signal.throwIfAborted();
+    if (!navigator.mediaDevices?.getUserMedia) {
+      close();
+      throw new Error(msg("Microphone access is unavailable"));
+    }
+    signal.addEventListener("abort", close, { once: true });
+    const deadline = setTimeout(close, 30_000);
+    const aborted = new Promise<never>((_resolve, reject) => {
+      setupAbort.signal.addEventListener(
+        "abort",
+        () => reject(new Error(msg("Could not start voice mode."))),
+        { once: true },
+      );
+    });
+    try {
+      const capture = async () => {
+        const microphoneId = await chooseRecordingMicrophone();
+        setupAbort.signal.throwIfAborted();
+        const stream = await requestMicrophone(microphoneId, setupAbort.signal, CALL_AUDIO);
+        if (setupAbort.signal.aborted) stream.getTracks().forEach((track) => track.stop());
+        setupAbort.signal.throwIfAborted();
+        input = { context, microphoneId, stream };
+      };
+      await Promise.race([
+        aborted,
+        Promise.all([capture(), resumed, context.audioWorklet.addModule(workletUrl)]),
+      ]);
+    } catch (error) {
+      close();
+      throw error;
+    } finally {
+      clearTimeout(deadline);
+    }
+  };
+  const createAudio: LiveVoiceAudioFactory = async (onInput, config, signal) => {
+    signal.throwIfAborted();
+    if (!input) throw new Error(msg("Could not start voice mode."));
+    const owned = input;
+    transferred = true;
+    input = undefined;
+    signal.removeEventListener("abort", close);
+    return createLiveVoiceAudioTransport(onInput, config, signal, owned);
+  };
+  return { prepare, createAudio, close };
+}
+
+async function createLiveVoiceAudioTransport(
   onInput: (base64Pcm: string) => void,
   config: LiveVoiceAudioConfig,
+  signal: AbortSignal,
+  input: BrowserAudioInput,
 ): Promise<LiveVoiceAudioTransport> {
-  if (!navigator.mediaDevices?.getUserMedia)
-    throw new Error(msg("Microphone access is unavailable"));
   const releases: Array<() => void> = [];
   const release = () => {
     for (const step of releases.splice(0).reverse()) {
@@ -98,35 +167,33 @@ export async function createLiveVoiceAudioTransport(
     }
   };
   try {
-    // The microphone the user prefers in Voice settings, the same one dictation uses.
-    let microphoneId = await chooseRecordingMicrophone();
-    let stream = await requestMicrophone(microphoneId, undefined, CALL_AUDIO);
+    let { microphoneId, stream } = input;
+    const { context } = input;
     releases.push(() => stream.getTracks().forEach((track) => track.stop()));
-    // The device's own rate: Firefox cannot connect a microphone to a context at another rate.
-    const context = new AudioContext();
-    releases.push(() => void context.close());
-    await context.resume();
+    releases.push(() => void context.close().catch(() => {}));
     let source = context.createMediaStreamSource(stream);
     releases.push(() => source.disconnect());
-    const processor = context.createScriptProcessor(4_096, 1, 1);
-    releases.push(() => processor.disconnect());
-    const silent = context.createGain();
-    releases.push(() => silent.disconnect());
-    silent.gain.value = 0;
+    const processor = new AudioWorkletNode(context, "t3-live-voice", {
+      channelCount: 1,
+      channelCountMode: "explicit",
+    });
+    releases.push(() => {
+      processor.port.close();
+      processor.disconnect();
+    });
     source.connect(processor);
-    processor.connect(silent);
-    silent.connect(context.destination);
-    processor.onaudioprocess = (event) => {
-      const samples = event.inputBuffer.getChannelData(0);
-      onInput(
-        encodePcm16Base64(resampleMonoPcm(samples, context.sampleRate, config.inputSampleRate)),
-      );
-    };
+    processor.connect(context.destination);
 
     let nextPlaybackTime = 0;
+    let playbackGeneration = 0;
     let closed = false;
     let muted = false;
     let speakerId = "";
+    let microphoneSelection = 0;
+    processor.port.onmessage = ({ data }: MessageEvent<Float32Array>) => {
+      if (muted || closed) return;
+      onInput(encodePcm16Base64(resampleMonoPcm(data, context.sampleRate, config.inputSampleRate)));
+    };
     const refreshDevices = async () => {
       const [microphones, speakers] = await Promise.all([
         listBrowserMicrophones().catch(() => []),
@@ -150,16 +217,23 @@ export async function createLiveVoiceAudioTransport(
     switcher = {
       async microphone(deviceId) {
         const id = isSystemDefaultDeviceId(deviceId) ? "" : deviceId;
-        const next = await requestMicrophone(id, undefined, CALL_AUDIO);
-        if (closed) {
+        const selection = ++microphoneSelection;
+        const next = await requestMicrophone(id, signal, CALL_AUDIO);
+        if (closed || selection !== microphoneSelection) {
           next.getTracks().forEach((track) => track.stop());
           return;
         }
         next.getAudioTracks().forEach((track) => {
           track.enabled = !muted;
         });
-        const nextSource = context.createMediaStreamSource(next);
-        nextSource.connect(processor);
+        let nextSource: MediaStreamAudioSourceNode;
+        try {
+          nextSource = context.createMediaStreamSource(next);
+          nextSource.connect(processor);
+        } catch (error) {
+          next.getTracks().forEach((track) => track.stop());
+          throw error;
+        }
         source.disconnect();
         stream.getTracks().forEach((track) => track.stop());
         stream = next;
@@ -181,9 +255,10 @@ export async function createLiveVoiceAudioTransport(
         await refreshDevices();
       },
     };
-    await refreshDevices();
+    void refreshDevices();
     const playing = new Set<AudioBufferSourceNode>();
     const interrupt = () => {
+      playbackGeneration++;
       for (const player of playing) {
         try {
           player.stop();
@@ -204,6 +279,10 @@ export async function createLiveVoiceAudioTransport(
       async play(base64Pcm) {
         if (closed) return;
         const samples = decodePcm16(base64Pcm);
+        if (samples.length === 0) return;
+        const generation = playbackGeneration;
+        if (context.state === "suspended") await context.resume();
+        if (closed || generation !== playbackGeneration) return;
         const buffer = context.createBuffer(1, samples.length, config.outputSampleRate);
         buffer.copyToChannel(new Float32Array(samples), 0);
         const player = context.createBufferSource();

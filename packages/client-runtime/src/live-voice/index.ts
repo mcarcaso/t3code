@@ -18,3 +18,5 @@ export {
   type PendingVoiceSave,
   type PendingVoiceSaveStore,
 } from "./environment.ts";
+
+export { liveVoiceErrorText } from "./errors.ts";

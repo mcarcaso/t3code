@@ -10,6 +10,7 @@ import * as Option from "effect/Option";
 import { type EnvironmentId, type ThreadId } from "@t3tools/contracts";
 import {
   liveVoiceDependencies,
+  liveVoiceErrorText,
   liveVoiceSession,
   pendingVoiceSaveKey,
   readPendingVoiceSave,
@@ -20,9 +21,10 @@ import {
 import { getLiveVoiceConfiguration } from "@t3tools/client-runtime/voice-input";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
-import { usePreparedConnection } from "../../state/session";
+import { environmentSession, usePreparedConnection } from "../../state/session";
+import { appAtomRegistry } from "../../state/atom-registry";
 import { runEnvironmentSpeech } from "./runEnvironmentSpeech";
-import { createLiveVoiceAudioTransport } from "./audioTransport";
+import { createLiveVoiceAudioTransport, prepareLiveVoiceAudio } from "./audioTransport";
 
 function filePendingStore(key: string): PendingVoiceSaveStore {
   const file = () => new File(Paths.document, encodeURIComponent(key));
@@ -52,7 +54,10 @@ export function LiveVoiceDialog(props: {
   const [pending, setPending] = useState<PendingVoiceSave | null>(null);
   const pendingKey = pendingVoiceSaveKey(props.environmentId, props.threadId);
   const environment = {
-    prepared,
+    getPrepared: () =>
+      Option.getOrNull(
+        appAtomRegistry.get(environmentSession.preparedConnectionValueAtom(props.environmentId)),
+      ),
     threadId: props.threadId,
     store: filePendingStore(pendingKey),
     run: runEnvironmentSpeech,
@@ -65,13 +70,14 @@ export function LiveVoiceDialog(props: {
         ...environment,
         newId: uuid,
         createAudio: createLiveVoiceAudioTransport,
+        prepareAudio: prepareLiveVoiceAudio,
       }),
     );
   // Stays mounted, hidden, while a configured chat connects, so a failure can still show here.
   const start = () => {
     setNeedsSetup(false);
-    startVoice().then(props.onClose, () => {
-      setError(msg("Could not start voice mode."));
+    startVoice().then(props.onClose, (error: unknown) => {
+      setError(messages(liveVoiceErrorText(error)));
       setNeedsSetup(true);
     });
   };

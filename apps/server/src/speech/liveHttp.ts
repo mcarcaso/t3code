@@ -1,5 +1,6 @@
 import {
   AuthOrchestrationOperateScope,
+  AuthFilesystemReadScope,
   AuthSettingsWriteScope,
   type AuthEnvironmentScope,
   EnvironmentHttpApi,
@@ -19,7 +20,7 @@ export const layer = HttpApiBuilder.group(
       scope: AuthEnvironmentScope = AuthOrchestrationOperateScope,
     ) {
       yield* annotateEnvironmentRequest(name);
-      yield* requireEnvironmentScope(scope);
+      return yield* requireEnvironmentScope(scope);
     });
     return handlers
       .handle(
@@ -39,8 +40,10 @@ export const layer = HttpApiBuilder.group(
       .handle(
         "bootstrap",
         Effect.fn("liveVoice.bootstrap")(function* (args) {
-          yield* guard(args.endpoint.name);
-          return yield* live.bootstrap(args.payload.threadId);
+          const principal = yield* guard(args.endpoint.name);
+          return yield* live.bootstrap(args.payload.threadId, {
+            includeWorkspaceInstructions: principal.scopes.has(AuthFilesystemReadScope),
+          });
         }),
       )
       .handle(
