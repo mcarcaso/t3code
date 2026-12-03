@@ -41,6 +41,7 @@ interface PendingActionState {
 interface ComposerPrimaryActionsProps {
   /** Footer controls (dictation) that always sit right before the primary button. */
   children?: ReactNode;
+  emptyAction?: ReactNode;
   compact: boolean;
   canOperateThread: boolean;
   pendingAction: PendingActionState | null;
@@ -234,6 +235,7 @@ export function CollapsedComposerStopAction({
 
 export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
   children,
+  emptyAction,
   compact,
   canOperateThread,
   pendingAction,
@@ -378,6 +380,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
     return (
       <>
         {children}
+        {emptyAction}
         {renderStopGenerationButton(false)}
       </>
     );
@@ -389,6 +392,28 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
     compactBeforeSendTokens !== null && !showResume && !isEditingQueuedMessage
       ? formatContextWindowTokens(compactBeforeSendTokens)
       : null;
+  const showsCompactToggle = compactTokens !== null && !hideCompactToggle;
+  const idleAction =
+    !hasSendableContent &&
+    !canResume &&
+    !isEditingQueuedMessage &&
+    !isSendBusy &&
+    !isSendHeld &&
+    !isPreparingWorktree &&
+    !isEnvironmentUnavailable &&
+    sendDisabledReason === null
+      ? emptyAction
+      : undefined;
+
+  // The compact toggle and its pending "Compact and send" state stay visible beside the idle action.
+  if (idleAction && !showsCompactToggle) {
+    return withStopButton(
+      <>
+        {children}
+        {idleAction}
+      </>,
+    );
+  }
   const compactsBeforeSend = compactTokens !== null && !keepFullHistory;
 
   const submitLabel = showResume
@@ -494,7 +519,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
       <TooltipPopup>{submitTooltip}</TooltipPopup>
     </Tooltip>
   );
-  if (compactTokens === null || hideCompactToggle) {
+  if (!showsCompactToggle) {
     return withStopButton(
       <>
         {children}
@@ -539,6 +564,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
         <span className="text-muted-foreground">{compactTokens}</span>
       </SharedTooltipTrigger>
       {children}
+      {idleAction}
       {submit}
     </div>,
   );

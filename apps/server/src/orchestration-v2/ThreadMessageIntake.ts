@@ -3,6 +3,7 @@ import { appendUserInputAttachmentPaths } from "../provider/userInputAttachments
 import {
   AuthProvidersManageScope,
   type ChatAttachment,
+  type OrchestrationMessageContext,
   type OrchestrationV2Command,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -92,6 +93,16 @@ const withGuestAttachments = Effect.fn("ThreadMessageIntake.withGuestAttachments
   return { ...command, attachments: message?.attachments ?? [] };
 });
 
+/** Voice saves come only from `voice-conversation.record` and voice tasks from LiveVoice. */
+function withoutVoiceContext<
+  C extends { readonly context?: OrchestrationMessageContext | undefined },
+>(message: C): C {
+  if (message.context?.voiceConversation === undefined && message.context?.voiceTask === undefined)
+    return message;
+  const { voiceConversation: _conversation, voiceTask: _task, ...context } = message.context;
+  return { ...message, context };
+}
+
 /**
  * For a caller without `providers:manage`. An edit that omits `attachments` keeps the queued
  * ones, so `/logout` signs out only when the queued message has none. The edit goes on with
@@ -134,10 +145,14 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
 ) {
   const command =
     incoming.type === "message.dispatch"
-      ? yield* withGuestAttachments(incoming)
-      : incoming.type === "queued-run.edit" && !sender.managesProviders
-        ? yield* withQueuedAttachmentsOnSignOutText(incoming)
-        : incoming;
+      ? yield* withGuestAttachments(withoutVoiceContext(incoming))
+      : incoming.type === "queued-run.edit"
+        ? sender.managesProviders
+          ? withoutVoiceContext(incoming)
+          : yield* withQueuedAttachmentsOnSignOutText(withoutVoiceContext(incoming))
+        : incoming.type === "thread.create" && incoming.initialMessage !== undefined
+          ? { ...incoming, initialMessage: withoutVoiceContext(incoming.initialMessage) }
+          : incoming;
   const threads = yield* ThreadManagement.ThreadManagementService;
   if (command.type === "runtime-request.respond" && command.attachmentsByQuestionId) {
     const config = yield* ServerConfig.ServerConfig;
@@ -296,9 +311,13 @@ export const sendToThread = Effect.fn("ThreadMessageIntake.sendToThread")(functi
 });
 
 export const launchThread = Effect.fn("ThreadMessageIntake.launchThread")(function* (
-  input: ThreadLaunch.ThreadLaunchInput,
+  incoming: ThreadLaunch.ThreadLaunchInput,
 ) {
   const launches = yield* ThreadLaunch.ThreadLaunchService;
+  const input =
+    incoming.initialMessage === undefined
+      ? incoming
+      : { ...incoming, initialMessage: withoutVoiceContext(incoming.initialMessage) };
   yield* AttachmentClaims.validateAttachmentLimits(input.initialMessage?.attachments ?? []);
   if (!input.initialMessage?.attachments.some(AttachmentClaims.attachmentIsPendingUpload)) {
     return yield* launches.launch(input);

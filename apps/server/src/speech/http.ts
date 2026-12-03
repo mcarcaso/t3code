@@ -113,7 +113,7 @@ export const speechHttpApiLayer = HttpApiBuilder.group(
             yield* requireEnvironmentScope(scope);
           }
           yield* cloud
-            .setKey(args.params.provider, args.payload.key)
+            .setKey(args.params.provider, args.payload.key, args.payload.enableLiveVoice)
             .pipe(Effect.catch((error) => failEnvironmentInternal("internal_error", error)));
         }),
       )

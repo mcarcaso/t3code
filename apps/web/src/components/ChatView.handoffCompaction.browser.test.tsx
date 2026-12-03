@@ -160,7 +160,8 @@ it("drops the compact offer on a cold Claude thread while /clear is armed", asyn
   await expect.element(page.getByText("Your next message starts a fresh session")).toBeVisible();
   await expect.element(chip).not.toBeInTheDocument();
   await expect.element(compactAndSend).not.toBeInTheDocument();
-  await expect.element(page.getByRole("button", { name: "Submit message" })).toBeVisible();
+  // The empty composer's idle action is back in place of the compact toggle.
+  await expect.element(page.getByRole("button", { name: "Voice mode" })).toBeVisible();
 
   await page.getByRole("button", { name: "Keep the current session" }).click();
   await expect.element(chip).toBeVisible();

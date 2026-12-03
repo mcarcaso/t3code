@@ -1,6 +1,7 @@
 import { m } from "../i18n/messages";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { useGT, useMessages, plural, part as gtPart } from "gt-react";
+import { LiveVoiceMessages, useThreadHasLiveVoice } from "./chat/LiveVoiceSession";
 import { ChildThreadApprovals } from "./chat/ChildThreadApprovals";
 import {
   draftRuntimeModeLimitsInstance,
@@ -493,6 +494,8 @@ type ChatViewProps =
 const DismissedFallbackWindowSchema = Schema.NullOr(Schema.String);
 
 const ignoreComposerFocus = () => {};
+
+const EMPTY_VOICE_CONVERSATION_IDS: ReadonlyArray<string> = [];
 
 function createPromptHistoryReader(input: {
   readonly threadRef: ScopedThreadRef | null;
@@ -3523,7 +3526,7 @@ export default function ChatView(props: ChatViewProps) {
       .join(" · ") || null;
   // The end of the timeline holds the thread's present and next turns: what it is doing now,
   // its lifecycle status, guest messages awaiting you, then your queued messages.
-  const timelineFooter =
+  const threadActivityFooter =
     pendingHandoff === null &&
     !hasThreadNow &&
     threadStatusLine === null &&
@@ -3561,6 +3564,30 @@ export default function ChatView(props: ChatViewProps) {
         ) : null}
       </>
     );
+
+  const savedVoiceConversationIds =
+    serverProjection?.messages.flatMap((message) =>
+      message.context?.voiceConversation ? [message.context.voiceConversation.id] : [],
+    ) ?? EMPTY_VOICE_CONVERSATION_IDS;
+  const liveVoiceThreadId = activeThread?.id ?? null;
+  const hasLiveVoice = useThreadHasLiveVoice(
+    environmentId,
+    liveVoiceThreadId,
+    savedVoiceConversationIds,
+  );
+  // Stays null when there is nothing to show so the timeline can render its empty state.
+  const timelineFooter = hasLiveVoice ? (
+    <>
+      {threadActivityFooter}
+      <LiveVoiceMessages
+        environmentId={environmentId}
+        threadId={liveVoiceThreadId}
+        savedConversationIds={savedVoiceConversationIds}
+      />
+    </>
+  ) : (
+    threadActivityFooter
+  );
 
   const pendingSidebarFileDrops = useSidebarPendingFileDropStore((state) => state.pending);
   const consumePendingFileDrop = useSidebarPendingFileDropStore(

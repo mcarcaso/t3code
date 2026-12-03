@@ -1,3 +1,7 @@
+import IconWaveSine from "@tabler/icons-react-native/IconWaveSine";
+import IconVolume from "@tabler/icons-react-native/IconVolume";
+import IconVolumeOff from "@tabler/icons-react-native/IconVolumeOff";
+import IconMicrophoneOff from "@tabler/icons-react-native/IconMicrophoneOff";
 import type { Icon } from "@tabler/icons-react-native/types";
 /* Package-root imports eagerly register the entire Tabler icon set in Metro. */
 import IconAdjustmentsHorizontal from "@tabler/icons-react-native/IconAdjustmentsHorizontal";
@@ -242,6 +246,10 @@ const ANDROID_ICON_BY_SF_SYMBOL = {
   macstudio: IconDeviceDesktop,
   magnifyingglass: IconSearch,
   mic: IconMicrophone,
+  "mic.slash": IconMicrophoneOff,
+  waveform: IconWaveSine,
+  "speaker.wave.2": IconVolume,
+  "speaker.slash": IconVolumeOff,
   paintbrush: IconPalette,
   pencil: IconPencil,
   "person.crop.circle": IconUserCircle,

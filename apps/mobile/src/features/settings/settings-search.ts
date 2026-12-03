@@ -170,6 +170,10 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`fast worktree checkout`,
     msg({ context: "settings search keyword" })`clone cache`,
     msg({ context: "settings search keyword" })`agent feedback`,
+    msg({ context: "settings search keyword" })`voice mode`,
+    msg({ context: "settings search keyword" })`live voice`,
+    msg({ context: "settings search keyword" })`voice assistant`,
+    msg({ context: "settings search keyword" })`voice instructions`,
   ],
   SettingsEnvironmentMaintenance: [
     msg({ context: "settings search keyword" })`updates`,

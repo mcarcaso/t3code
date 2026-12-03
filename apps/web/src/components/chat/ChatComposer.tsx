@@ -1,3 +1,4 @@
+import { LiveVoiceButton } from "./LiveVoiceButton";
 import { copySnapshot } from "./copySnapshot";
 import { VoiceInputSetup } from "./VoiceInputSetup";
 import { useComposerTypingGuard } from "./useComposerTypingGuard";
@@ -4337,6 +4338,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     {composerControls}
                   </div>
                   <ComposerFooterPrimaryActions
+                    emptyAction={
+                      routeKind === "server" && activeThreadId ? (
+                        <LiveVoiceButton environmentId={environmentId} threadId={activeThreadId} />
+                      ) : undefined
+                    }
                     // Stop state belongs to one thread; the composer stays mounted across threads.
                     key={`${environmentId}:${activeThreadId ?? "new"}`}
                     compact={isComposerPrimaryActionsCompact}

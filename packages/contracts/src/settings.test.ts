@@ -569,3 +569,36 @@ describe("server model preferences", () => {
     expect(decodeServerSettingsPatch(input)).toEqual(input);
   });
 });
+
+describe("live voice settings", () => {
+  it("decodes settings saved while live voice had several providers", () => {
+    const settings = decodeServerSettings({
+      liveVoiceProvider: "gemini",
+      liveVoicePreferences: {
+        language: "Italian",
+        instructions: "Keep it brief.",
+        gemini: { model: "gemini-3.8-live", voice: "Kore" },
+        openai: { model: "gpt-realtime-2.1-mini", voice: "cedar" },
+        elevenlabsAgentId: "agent-1",
+      },
+      cloudSpeechCredentials: {
+        gemini: "gemini-key",
+        elevenlabs: "elevenlabs-key",
+        openai: "openai-key",
+      },
+    });
+    expect(settings.liveVoicePreferences).toEqual({
+      engine: "openai",
+      language: "Italian",
+      instructions: "Keep it brief.",
+      model: "gpt-realtime-2.1",
+      voice: "marin",
+    });
+    expect(settings.cloudSpeechCredentials).toEqual({
+      openai: "openai-key",
+      xai: "",
+      openrouter: "",
+    });
+    expect(settings).not.toHaveProperty("liveVoiceProvider");
+  });
+});

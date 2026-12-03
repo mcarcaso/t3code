@@ -1,3 +1,4 @@
+import { VoiceConversationRecord } from "./voiceConversation.ts";
 import * as Schema from "effect/Schema";
 
 import { SnapShotSource } from "./chatAttachment.ts";
@@ -319,6 +320,8 @@ export type GuestMessageAttribution = typeof GuestMessageAttribution.Type;
 export const OrchestrationMessageContext = Schema.Struct({
   version: Schema.Literal(1),
   guest: Schema.optional(GuestMessageAttribution),
+  voiceConversation: Schema.optional(VoiceConversationRecord),
+  voiceTask: Schema.optional(Schema.Struct({ id: Schema.String, question: Schema.String })),
   records: Schema.Array(Schema.Unknown)
     .check(
       Schema.isMaxLength(COMPOSER_CONTEXT_MAX_RECORDS),

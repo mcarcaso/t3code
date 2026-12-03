@@ -31,6 +31,8 @@ import {
 } from "./useScopedSettings";
 import { useOptionalSettingsScope, useSettingsScope } from "./SettingsScopeContext";
 import { firstManagedDenial, usePrimaryManagedPolicy } from "~/state/managedPolicy";
+import { useEnvironments } from "~/state/environments";
+import { LiveVoiceSettingsSection } from "./LiveVoiceSettingsSection";
 
 /** Features still settling in. */
 export function LabsSettingsPanel() {
@@ -48,9 +50,23 @@ export function LabsSettingsPanel() {
         <SimlockHostsRow />
         <FastWorktreeCheckoutRow />
         <AgentFeedbackRow />
+        <LiveVoiceRows />
       </SettingsSection>
     </SettingsPageContainer>
   );
+}
+
+function LiveVoiceRows() {
+  const scope = useOptionalSettingsScope();
+  const { environments } = useEnvironments();
+  const selected = scope?.environments ?? environments;
+  return selected.map((environment) => (
+    <LiveVoiceSettingsSection
+      key={environment.environmentId}
+      environment={environment}
+      showEnvironment={selected.length > 1}
+    />
+  ));
 }
 
 function BoringSidebarRow() {

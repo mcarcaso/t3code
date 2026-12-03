@@ -23,7 +23,8 @@ export interface TurnItemPositionStoreV2Shape {
     readonly runId: RunId | null;
     readonly runOrdinal?: number;
     // `run_start` takes the run's unused first slot, ahead of its items, and appends once it is taken.
-    readonly placement?: "append" | "run_start";
+    // `thread_end` appends in the range after the latest run, so a streaming run's later items stay ahead.
+    readonly placement?: "append" | "run_start" | "thread_end";
     // Keep an existing position even when it lies outside the run's range.
     readonly keepExisting?: boolean;
     readonly moveToEnd?: boolean;
@@ -73,14 +74,25 @@ export const layer: Layer.Layer<TurnItemPositionStoreV2, never, SqlClient.SqlCli
                 LIMIT 1
               `;
           const runOrdinal = suppliedRunOrdinal ?? runRows[0]?.ordinal ?? null;
-          const lowerBound = runOrdinal === null ? 0 : runOrdinal * 1_000_000;
-          const upperBound = runOrdinal === null ? 999_999 : lowerBound + 999_999;
+          const latestRunRows =
+            placement === "thread_end"
+              ? yield* sql<{ readonly ordinal: number | null }>`
+                  SELECT MAX(ordinal) AS ordinal
+                  FROM orchestration_v2_projection_runs
+                  WHERE thread_id = ${threadId}
+                `
+              : [];
+          const positionRunOrdinal =
+            placement === "thread_end" ? (latestRunRows[0]?.ordinal ?? 0) + 1 : runOrdinal;
+          const lowerBound = positionRunOrdinal === null ? 0 : positionRunOrdinal * 1_000_000;
+          const upperBound = lowerBound + 999_999;
           const current = existing[0]?.ordinal;
           if (current !== undefined) {
             // A steer that missed its turn starts the next run; it moves into that run's range.
             if (
               !moveToEnd &&
               (keepExisting ||
+                placement === "thread_end" ||
                 runOrdinal === null ||
                 (current >= lowerBound && current <= upperBound))
             ) {
@@ -152,6 +164,10 @@ export const layer: Layer.Layer<TurnItemPositionStoreV2, never, SqlClient.SqlCli
           threadId: item.threadId,
           turnItemId: item.id,
           runId: item.runId,
+          // Silent voice saves belong at the history tail without becoming agent work.
+          ...(item.type === "user_message" && item.runId === null && item.context?.voiceConversation
+            ? { placement: "thread_end" as const }
+            : {}),
           // Queued steers keep their submission order until their run starts (see Orchestrator).
           keepExisting: item.status === "pending",
           moveToEnd,

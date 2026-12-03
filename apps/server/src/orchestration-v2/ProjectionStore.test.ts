@@ -7850,6 +7850,12 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         const sql = yield* SqlClient.SqlClient;
         const threadId = yield* addRolledBackRecoveryCandidate("turn-start-commands");
         const runId = RunId.make("run:turn-start-commands:rolled-back");
+        // A run on a provider thread also reads the voice saves that thread has not been handed.
+        yield* sql`
+          UPDATE orchestration_v2_projection_runs
+          SET payload_json = json_set(payload_json, '$.providerThreadId', 'provider-thread:turn-start-commands')
+          WHERE run_id = ${runId}
+        `;
         const created = yield* DateTime.now;
         const nowIso = DateTime.formatIso(created);
         const message = (id: string, role: "user" | "assistant", text: string, minutes: number) =>
@@ -8018,6 +8024,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         });
         for (const [table, index] of [
           ["messages", "orchestration_v2_projection_messages_deferred_command_idx"],
+          ["messages", "orchestration_v2_projection_messages_voice_save_idx"],
           ["subagents", "orchestration_v2_projection_subagents_routable_idx"],
           ["context_transfers", "orchestration_v2_projection_context_transfers_fork_idx"],
         ] as const) {

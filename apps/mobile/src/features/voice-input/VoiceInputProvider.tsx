@@ -144,7 +144,8 @@ export const voiceInputAtom = Atom.make((get) => {
           : null;
         const builtInMicFirst =
           Platform.OS === "ios" && recordingMicrophoneOrder?.[0]?.kind === "builtIn";
-        await activateAudioSession(token, { allowBluetoothRecording: !builtInMicFirst });
+        if (!(await activateAudioSession(token, { allowBluetoothRecording: !builtInMicFirst })))
+          throw new Error("Voice recording session is unavailable");
       } catch (error) {
         await releaseAudioSession(token).catch(() => {});
         throw error;

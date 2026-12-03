@@ -481,6 +481,7 @@ effectIt.effect("restores into a leftover worktree folder that cannot itself be 
 effectIt.effect("hands a checkout left by a failed recreate to the next restore for setup", () => {
   const worktreePath = `${managedWorktreesDir}/project/feature-restore`;
   let checkedOut = false;
+  const setupMarkers = new Set<string>();
   const createWorktree = vi.fn(() => {
     checkedOut = true;
     return Effect.fail(
@@ -495,26 +496,21 @@ effectIt.effect("hands a checkout left by a failed recreate to the next restore 
   return Effect.gen(function* () {
     const { restore, takeRecreated } = yield* ThreadWorktreeRestore;
     const threadId = ThreadId.make("thread_failed_hook_restore");
-    const failed = yield* restore({
-      id: threadId,
-      projectId: ProjectId.make("project_failed_hook_restore"),
-      worktreePath,
-      branch: "feature/restore",
-    }).pipe(Effect.flip);
-    expect(failed._tag).toBe("WorktreeRecreateError");
-    expect(yield* takeRecreated(threadId)).toBeUndefined();
     const retry = {
       id: threadId,
       projectId: ProjectId.make("project_failed_hook_restore"),
       worktreePath,
       branch: "feature/restore",
     };
+    const failed = yield* restore(retry).pipe(Effect.flip);
+    expect(failed._tag).toBe("WorktreeRecreateError");
+    expect(yield* takeRecreated(retry)).toBeUndefined();
     // The kept checkout is reused, never removed or created again.
     yield* restore(retry);
     expect(createWorktree).toHaveBeenCalledTimes(1);
-    expect(yield* takeRecreated(threadId)).toMatchObject({ worktreePath });
+    expect(yield* takeRecreated(retry)).toMatchObject({ worktreePath });
     yield* restore(retry);
-    expect(yield* takeRecreated(threadId)).toBeUndefined();
+    expect(yield* takeRecreated(retry)).toBeUndefined();
   }).pipe(
     Effect.provide(
       layerThreadWorktreeRestore.pipe(
@@ -522,8 +518,22 @@ effectIt.effect("hands a checkout left by a failed recreate to the next restore 
           Layer.mergeAll(
             layerNoTaskFolders,
             Layer.succeed(FileSystem.FileSystem, {
-              exists: () => Effect.sync(() => checkedOut),
+              exists: (target: string) =>
+                Effect.sync(() =>
+                  target === worktreePath || target === `${worktreePath}/.git`
+                    ? checkedOut
+                    : setupMarkers.has(target),
+                ),
               realPath: (target: string) => Effect.succeed(normalize(target)),
+              makeDirectory: () => Effect.void,
+              writeFileString: (target: string) =>
+                Effect.sync(() => {
+                  setupMarkers.add(target);
+                }),
+              remove: (target: string) =>
+                Effect.sync(() => {
+                  setupMarkers.delete(target);
+                }),
             } as never),
             layerWorktreeLocation(),
             Layer.mock(GitWorkflow.GitWorkflowService)({
