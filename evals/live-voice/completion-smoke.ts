@@ -12,6 +12,8 @@ import * as SecretResolver from "../../packages/secret-provider-core/src/server/
 import { LiveVoicePreferences } from "@t3tools/contracts";
 import * as LiveVoice from "../../apps/server/src/speech/LiveVoice.ts";
 import * as ServerSettings from "../../apps/server/src/serverSettings.ts";
+import { CommandReceiptStoreV2 } from "../../apps/server/src/orchestration-v2/CommandReceiptStore.ts";
+import { WorkspaceFileSystem } from "../../apps/server/src/workspace/WorkspaceFileSystem.ts";
 import * as ProjectionStore from "../../apps/server/src/orchestration-v2/ProjectionStore.ts";
 import * as Orchestrator from "../../apps/server/src/orchestration-v2/Orchestrator.ts";
 import * as ProjectService from "../../apps/server/src/project/ProjectService.ts";
@@ -56,10 +58,13 @@ const state = await Effect.runPromise(
         Layer.provide(Layer.mock(SecretResolver.SecretResolver)({})),
         Layer.provide(
           Layer.mock(ProjectionStore.ProjectionStoreV2)({
-            getThreadProjection: () => Effect.succeed(v2Projection),
+            getThread: () => Effect.succeed(v2Projection.thread),
+            getThreadRecords: () => Effect.succeed(v2Projection),
           }),
         ),
         Layer.provide(Layer.mock(Orchestrator.OrchestratorV2)({})),
+        Layer.provide(Layer.mock(CommandReceiptStoreV2)({})),
+        Layer.provide(Layer.mock(WorkspaceFileSystem)({})),
         Layer.provide(
           Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
         ),
