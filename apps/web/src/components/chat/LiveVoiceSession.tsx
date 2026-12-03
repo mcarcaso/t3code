@@ -1,5 +1,7 @@
+import { EnvironmentId } from "@t3tools/contracts";
 import { VoiceConversationCard } from "./VoiceConversationCard";
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
+import { useEnvironment } from "../../state/environments";
 import {
   ChevronDownIcon,
   MicIcon,
@@ -57,6 +59,13 @@ export function LiveVoiceControls() {
     liveVoiceSession.snapshot,
   );
   const devices = useSyncExternalStore(liveVoiceDevices.subscribe, liveVoiceDevices.snapshot);
+  const enabled =
+    useEnvironment(session ? EnvironmentId.make(session.environmentId) : null)?.serverConfig
+      ?.settings.liveVoiceEnabled !== false;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- ends the external audio session when a device disables voice on this environment
+  useEffect(() => {
+    if (!enabled && session) void session.conversation.hangUp();
+  }, [enabled, session]);
   if (!session || !state) return null;
   if (state.phase === "idle" && !state.unsaved) return null;
   const live = state.phase === "listening" || state.phase === "speaking";

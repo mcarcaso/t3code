@@ -65,6 +65,13 @@ it.effect(
         settings.updateSettings({ cloudSpeechCredentials: { openai } });
       yield* setKey("openai-fixture-key");
       expect(yield* configured).toBe(true);
+      expect((yield* service.configuration).enabled).toBe(true);
+      yield* service.updateSettings({ enabled: false });
+      expect((yield* service.configuration).enabled).toBe(false);
+      expect(yield* configured).toBe(true);
+      const disabled = yield* Effect.flip(service.bootstrap(ThreadId.make("missing")));
+      expect(disabled.reason).toBe("disabled");
+      yield* service.updateSettings({ enabled: true });
       const error = yield* Effect.flip(
         service
           .bootstrap(ThreadId.make("missing"))

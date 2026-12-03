@@ -181,13 +181,21 @@ export function CloudVoiceKeySheet({
   environment,
   provider,
   onClose,
+  enableLiveVoice,
 }: {
   environment: EnvironmentPresentation;
   provider: CloudSpeechProvider;
+  enableLiveVoice?: true;
   onClose: () => void;
 }) {
   return (
-    <CloudChoices environment={environment} active={null} keyOnly={provider} onClose={onClose} />
+    <CloudChoices
+      environment={environment}
+      active={null}
+      keyOnly={provider}
+      onClose={onClose}
+      enableLiveVoice={enableLiveVoice}
+    />
   );
 }
 
@@ -201,7 +209,12 @@ function CloudChoices({
   active,
   keyOnly,
   onClose,
-}: Props & { keyOnly?: CloudSpeechProvider; onClose: () => void }) {
+  enableLiveVoice,
+}: Props & {
+  keyOnly?: CloudSpeechProvider;
+  onClose: () => void;
+  enableLiveVoice?: true | undefined;
+}) {
   const gt = useGT();
   const messages = useMessages();
   const id = environment.environmentId;
@@ -277,7 +290,7 @@ function CloudChoices({
         : null;
     setSaving(true);
     try {
-      await runSpeech(setCloudSpeechKey(connection, provider, value));
+      await runSpeech(setCloudSpeechKey(connection, provider, value, enableLiveVoice));
     } catch {
       setSaving(false);
       Dialog.alert(
@@ -512,7 +525,7 @@ function CloudChoices({
                     ? isActive
                       ? gt`Save`
                       : gt`Save and enable`
-                    : editing.enable
+                    : editing.enable || enableLiveVoice
                       ? gt`Save and enable`
                       : gt`Save key`
                 }

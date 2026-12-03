@@ -420,6 +420,7 @@ export class LiveVoiceError extends Schema.TaggedError<LiveVoiceError>()(
   "LiveVoiceError",
   {
     reason: Schema.Literals([
+      "disabled",
       "missing-key",
       "rejected-key",
       "permission-denied",
@@ -432,6 +433,7 @@ export class LiveVoiceError extends Schema.TaggedError<LiveVoiceError>()(
   { httpApiStatus: 422 },
 ) {
   override get message() {
+    if (this.reason === "disabled") return "Voice mode is off in Settings → Labs.";
     const name = LIVE_VOICE_ENGINES[this.engine ?? "openai"].name;
     if (this.reason === "rejected-key")
       return `${name} rejected this API key. Update it in Settings → Labs → Voice mode.`;

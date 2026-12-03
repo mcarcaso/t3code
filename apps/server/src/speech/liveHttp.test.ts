@@ -47,6 +47,7 @@ it.effect(
             Layer.mock(LiveVoice.LiveVoice)({
               configuration: Effect.succeed({
                 configured: true,
+                enabled: true,
                 preferences: DEFAULT_LIVE_VOICE_PREFERENCES,
               }),
               updateSettings: () => Effect.void,

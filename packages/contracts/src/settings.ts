@@ -1472,6 +1472,7 @@ export const ServerSettings = Schema.Struct({
   cloudSpeechCredentials: CloudSpeechCredentials.pipe(
     Schema.withDecodingDefault(Effect.succeed({ openai: "", xai: "", openrouter: "" })),
   ),
+  liveVoiceEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   liveVoicePreferences: LiveVoicePreferences.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_LIVE_VOICE_PREFERENCES)),
   ),
@@ -1955,6 +1956,7 @@ export const ServerSettingsPatch = Schema.Struct({
       openrouter: Schema.optionalKey(SettingsSecretValue),
     }),
   ),
+  liveVoiceEnabled: Schema.optionalKey(Schema.Boolean),
   liveVoicePreferences: Schema.optionalKey(LiveVoicePreferences),
   speechModelId: Schema.optionalKey(Schema.String),
   speechAcceleration: Schema.optionalKey(SpeechAcceleration),

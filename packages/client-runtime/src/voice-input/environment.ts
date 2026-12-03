@@ -111,6 +111,7 @@ export const setCloudSpeechKey = (
   prepared: PreparedConnection,
   provider: CloudSpeechProvider,
   key: SettingsSecretValue | null,
+  enableLiveVoice?: true,
 ) =>
   request({
     group: "voice",
@@ -121,7 +122,10 @@ export const setCloudSpeechKey = (
       client.setCloudKey({
         headers,
         params: { provider },
-        payload: { key: typeof key === "string" ? Redacted.make(key) : key },
+        payload: {
+          key: typeof key === "string" ? Redacted.make(key) : key,
+          ...(enableLiveVoice && { enableLiveVoice }),
+        },
       }),
   });
 

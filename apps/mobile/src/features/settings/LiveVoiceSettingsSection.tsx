@@ -24,6 +24,7 @@ import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { Sheet } from "../../components/ui/Sheet";
+import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
 import { SettingsSection } from "./components/SettingsSection";
 import { CloudVoiceKeySheet } from "./CloudVoiceSection";
 import { runEnvironmentSpeech } from "../voice-input/runEnvironmentSpeech";
@@ -46,6 +47,8 @@ export function LiveVoiceSettingsSection({
   const saved = useRef<LiveVoiceConfiguration | null>(null);
   // A msg() string, resolved where it renders so a language switch updates it.
   const [message, setMessage] = useState<string | null>(null);
+  const [showSettings, setShowSettings] = useState(false);
+  const [settingEnabled, setSettingEnabled] = useState(false);
   const [editor, setEditor] = useState<"key" | "language" | "instructions" | null>(null);
   const accept = (value: LiveVoiceConfiguration) => {
     saved.current = value;
@@ -103,6 +106,19 @@ export function LiveVoiceSettingsSection({
       </SettingsSection>
     );
   const { configured, preferences } = configuration;
+  const enabled = environment.serverConfig?.settings.liveVoiceEnabled ?? configuration.enabled;
+  const changeEnabled = async (next: boolean) => {
+    if (!prepared || !canWrite || !configured || settingEnabled) return;
+    setSettingEnabled(true);
+    setMessage(null);
+    try {
+      await runEnvironmentSpeech(updateLiveVoiceSettings(prepared, { enabled: next }));
+      accept(await runEnvironmentSpeech(getLiveVoiceConfiguration(prepared)));
+    } catch {
+      setMessage(SAVE_FAILED);
+    }
+    setSettingEnabled(false);
+  };
   const choice = liveVoiceEngineChoice(preferences);
   const { engine } = choice;
   const disabled = !canWrite;
@@ -126,82 +142,123 @@ export function LiveVoiceSettingsSection({
     instructions: gt`Additional instructions`,
   };
   return (
-    <SettingsSection
-      title={gt`Voice mode · ${{ label }}`}
-      footer={gt`Changes apply to the next voice conversation. API billing is separate from your chat subscription.`}
-    >
-      {ENGINE_IDS.length > 1 ? (
-        <VoiceSelectionRow
-          label={gt`Provider`}
-          value={preferences.engine}
-          disabled={disabled}
-          options={ENGINE_IDS}
-          title={(id) => LIVE_VOICE_ENGINES[id as LiveVoiceEngineId].name}
-          onSelect={(id) => {
-            const next = LIVE_VOICE_ENGINES[id as LiveVoiceEngineId];
-            void persist({
-              ...preferences,
-              engine: id as LiveVoiceEngineId,
-              model: next.models[0],
-              voice: next.voices[0],
-            });
-          }}
+    <>
+      <SettingsSection title={label}>
+        <ListRowLayout
+          label={gt`Voice mode`}
+          description={
+            configured
+              ? gt`Talk to a voice assistant while your coding agent works.`
+              : gt`Add a voice provider to enable voice mode.`
+          }
+          meta={
+            <Pressable
+              accessibilityRole="button"
+              disabled={!canWrite}
+              onPress={() => (configured ? setShowSettings(true) : setEditor("key"))}
+            >
+              <Text className="text-accent underline">
+                {configured ? gt`Voice settings` : gt`Set up voice mode`}
+              </Text>
+            </Pressable>
+          }
+          accessory={
+            <ThemedSwitch
+              accessibilityLabel={gt`Voice mode`}
+              disabled={disabled || !configured || settingEnabled}
+              value={configured && enabled}
+              onValueChange={(next) => void changeEnabled(next)}
+            />
+          }
         />
-      ) : (
-        <ListRowLayout label={gt`Provider`} detail={engine.name} />
-      )}
-      <VoiceSelectionRow
-        label={gt`Model`}
-        value={choice.model}
-        disabled={disabled}
-        options={engine.models}
-        onSelect={(model) => void persist({ ...preferences, model })}
-      />
-      <VoiceSelectionRow
-        label={gt`Voice`}
-        value={choice.voice}
-        disabled={disabled}
-        options={engine.voices}
-        onSelect={(voice) => void persist({ ...preferences, voice })}
-      />
-      <ListActionRow
-        label={gt`API key`}
-        detail={
-          configured
-            ? gt({ context: "API key state" })`Saved`
-            : gt({ context: "API key state" })`Not configured`
-        }
-        disabled={disabled}
-        onPress={() => {
-          setMessage(null);
-          setEditor("key");
-        }}
-      />
-      <ListActionRow
-        label={gt`Response language`}
-        detail={preferences.language}
-        disabled={disabled}
-        onPress={() => setEditor("language")}
-      />
-      <ListActionRow
-        label={gt`Additional instructions`}
-        detail={
-          preferences.instructions.trim()
-            ? gt({ context: "additional voice instructions are set" })`Custom`
-            : gt({ context: "no additional voice instructions" })`None`
-        }
-        disabled={disabled}
-        onPress={() => setEditor("instructions")}
-      />
-      {message && !editor && (
-        <Text accessibilityRole="alert" className="px-4 py-3">
-          {messages(message)}
-        </Text>
+        {message && !editor && !showSettings && (
+          <Text accessibilityRole="alert">{messages(message)}</Text>
+        )}
+      </SettingsSection>
+      {showSettings && editor === null && (
+        <Sheet title={gt`Voice settings`} onClose={() => setShowSettings(false)}>
+          <ScrollView contentContainerClassName="p-4">
+            <SettingsSection
+              title={label}
+              footer={gt`Changes apply to the next voice conversation. API billing is separate from your chat subscription.`}
+            >
+              {ENGINE_IDS.length > 1 ? (
+                <VoiceSelectionRow
+                  label={gt`Provider`}
+                  value={preferences.engine}
+                  disabled={disabled}
+                  options={ENGINE_IDS}
+                  title={(id) => LIVE_VOICE_ENGINES[id as LiveVoiceEngineId].name}
+                  onSelect={(id) => {
+                    const next = LIVE_VOICE_ENGINES[id as LiveVoiceEngineId];
+                    void persist({
+                      ...preferences,
+                      engine: id as LiveVoiceEngineId,
+                      model: next.models[0],
+                      voice: next.voices[0],
+                    });
+                  }}
+                />
+              ) : (
+                <ListRowLayout label={gt`Provider`} detail={engine.name} />
+              )}
+              <VoiceSelectionRow
+                label={gt`Model`}
+                value={choice.model}
+                disabled={disabled}
+                options={engine.models}
+                onSelect={(model) => void persist({ ...preferences, model })}
+              />
+              <VoiceSelectionRow
+                label={gt`Voice`}
+                value={choice.voice}
+                disabled={disabled}
+                options={engine.voices}
+                onSelect={(voice) => void persist({ ...preferences, voice })}
+              />
+              <ListActionRow
+                label={gt`API key`}
+                detail={
+                  configured
+                    ? gt({ context: "API key state" })`Saved`
+                    : gt({ context: "API key state" })`Not configured`
+                }
+                disabled={disabled}
+                onPress={() => {
+                  setMessage(null);
+                  setEditor("key");
+                }}
+              />
+              <ListActionRow
+                label={gt`Response language`}
+                detail={preferences.language}
+                disabled={disabled}
+                onPress={() => setEditor("language")}
+              />
+              <ListActionRow
+                label={gt`Additional instructions`}
+                detail={
+                  preferences.instructions.trim()
+                    ? gt({ context: "additional voice instructions are set" })`Custom`
+                    : gt({ context: "no additional voice instructions" })`None`
+                }
+                disabled={disabled}
+                onPress={() => setEditor("instructions")}
+              />
+              {message && !editor && (
+                <Text accessibilityRole="alert" className="px-4 py-3">
+                  {messages(message)}
+                </Text>
+              )}
+            </SettingsSection>
+          </ScrollView>
+        </Sheet>
       )}
       {editor === "key" && (
         <CloudVoiceKeySheet
           environment={environment}
           provider={engine.credential}
+          {...(!configured && { enableLiveVoice: true as const })}
           onClose={() => void closeKey()}
         />
       )}
@@ -251,7 +308,7 @@ export function LiveVoiceSettingsSection({
           </ScrollView>
         </Sheet>
       )}
-    </SettingsSection>
+    </>
   );
 }
 

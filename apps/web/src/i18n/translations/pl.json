@@ -3473,6 +3473,7 @@
   "491b8364802e290c": "Najpierw zapisz lub odrzuć poprzednią rozmowę głosową.",
   "a2cef28fce3fc2b5": "Nie udało się zapisać transkryptu głosowego w czacie. Ponów zapis przed zamknięciem.",
   "38284391cac4c844": "Środowisko czatu jest rozłączone.",
+  "c15bb076356d3046": "Tryb głosowy jest wyłączony w Ustawieniach → Labs.",
   "f189c0ddf1e0be8c": "Ten czat jest niedostępny.",
   "e646a40214279cc3": "Tryb głosowy nie zadziałał. Sprawdź połączenie i spróbuj ponownie.",
   "9b81afe03bef3f68": [
@@ -17324,6 +17325,7 @@
     " może generować opłaty na tym kluczu."
   ],
   "822380c2ff0a8309": ["Usunąć klucz ", ["company"], "?"],
+  "f44e7898eff4b284": "Skonfiguruj tryb głosowy",
   "e22c03de4e764460": "Zarządzaj dyktowaniem OpenRouter",
   "4be7d75a16e7a2a4": ["Zarządzaj kluczem ", ["company"]],
   "1802ae99e5708939": ["Użyć ", ["name"], " do dyktowania?"],
@@ -18817,6 +18819,9 @@
   "b1a798bb4c34a6b4": ["Tryb głosowy · ", ["label"]],
   "87c21bf8b95834b9": "Połącz to środowisko, aby skonfigurować głos na żywo.",
   "c56c3a398b9483b9": "Głos",
+  "279dbf3ff59846d2": "Rozmawiaj z asystentem głosowym, gdy agent kodowania pracuje.",
+  "26c6641f6c7f8007": "Dodaj dostawcę usług głosowych, aby włączyć tryb głosowy.",
+  "86e2b95d33827ca8": "Ustawienia głosowe",
   "e6c2c403cc084d22": "Asystent głosowy",
   "c4561fe2a348cdf7": [["provider"], " · Niezależnie od agenta wybranego w czacie."],
   "9159e2c4ccbe0af5": "Dostawca głosu",

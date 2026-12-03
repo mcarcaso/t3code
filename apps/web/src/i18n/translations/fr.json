@@ -2858,6 +2858,7 @@
   "491b8364802e290c": "Enregistrez ou supprimez d’abord la conversation vocale précédente.",
   "a2cef28fce3fc2b5": "Impossible d’enregistrer la transcription vocale dans le chat. Réessayez avant de fermer.",
   "38284391cac4c844": "L’environnement de la discussion est déconnecté.",
+  "c15bb076356d3046": "Le mode vocal est désactivé dans Réglages → Labs.",
   "f189c0ddf1e0be8c": "Cette discussion n’est pas disponible.",
   "e646a40214279cc3": "Le mode vocal a échoué. Vérifiez la connexion et réessayez.",
   "9b81afe03bef3f68": [
@@ -16051,6 +16052,7 @@
     " peut facturer cette clé."
   ],
   "822380c2ff0a8309": ["Supprimer la clé ", ["company"], " ?"],
+  "f44e7898eff4b284": "Configurer le mode vocal",
   "e22c03de4e764460": "Gérer la dictée OpenRouter",
   "4be7d75a16e7a2a4": ["Gérer la clé ", ["company"]],
   "1802ae99e5708939": ["Utiliser ", ["name"], " pour la dictée ?"],
@@ -17505,6 +17507,9 @@
   "b1a798bb4c34a6b4": ["Mode vocal · ", ["label"]],
   "87c21bf8b95834b9": "Connectez cet environnement pour configurer la voix en direct.",
   "c56c3a398b9483b9": "Voix",
+  "279dbf3ff59846d2": "Parlez à un assistant vocal pendant que votre agent de code travaille.",
+  "26c6641f6c7f8007": "Ajoutez un fournisseur vocal pour activer le mode vocal.",
+  "86e2b95d33827ca8": "Réglages vocaux",
   "e6c2c403cc084d22": "Assistant vocal",
   "c4561fe2a348cdf7": [["provider"], " · Indépendant de l’agent sélectionné dans la discussion."],
   "9159e2c4ccbe0af5": "Fournisseur vocal",

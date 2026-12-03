@@ -39,7 +39,7 @@ In **Settings → Voice → Transcription**, filter by language, download a mode
 
 Talk with a voice companion that hands work to the chat's agent while you keep talking.
 
-- **Set up**: In **Settings → Labs → Voice mode**, pick a model (regular or Mini) and voice for the chat's environment. It uses that environment's OpenAI cloud dictation key (**Manage key**), so removing the key stops both. API usage is billed separately from your chat agent.
+- **Set up**: In **Settings → Labs**, choose **Set up voice mode**, enter your OpenAI API key, and select **Save and enable**. Use **Voice settings** to pick a model and voice for the chat's environment. The switch turns voice mode on or off while keeping your settings. Voice mode and OpenAI cloud dictation share the key. API usage is billed separately from your chat agent.
 - **Preferences**: The spoken language (English by default) also tells transcription what you speak. Add instructions for tone or pronunciation. Changes apply on your next call.
 - **Start**: Send a first message to create the chat; **Voice mode** appears while its composer is empty. You can move to other chats while the call continues; the floating controls mute your microphone or speaker and stop the call.
 - **Handing off work**: New requests run in the chat when it is free; while it is busy, each starts its own side chat so several run at once. Corrections and follow-ups ("also handle the empty case") join the work already in progress, so only one agent edits the same files. Side chats send their result back to the chat when they finish, even after the call ends, if the agent has T3 Code's thread tools. Results are announced at a quiet moment.

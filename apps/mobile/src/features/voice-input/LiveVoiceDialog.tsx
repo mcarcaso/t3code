@@ -22,6 +22,7 @@ import { getLiveVoiceConfiguration } from "@t3tools/client-runtime/voice-input";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { environmentSession, usePreparedConnection } from "../../state/session";
+import { useEnvironmentServerConfig } from "../../state/entities";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { runEnvironmentSpeech } from "./runEnvironmentSpeech";
 import { createLiveVoiceAudioTransport, prepareLiveVoiceAudio } from "./audioTransport";
@@ -92,9 +93,9 @@ export function LiveVoiceDialog(props: {
     ]).then(
       ([value, stored]) => {
         if (cancelled) return;
-        setConfigured(value.configured);
+        setConfigured(value.configured && value.enabled);
         setPending(stored);
-        if (value.configured && !stored) startWhenConfigured();
+        if (value.configured && value.enabled && !stored) startWhenConfigured();
         else setNeedsSetup(true);
       },
       () => {
@@ -215,6 +216,9 @@ export function LiveVoiceButton(props: {
   const saving = active && state?.phase === "saving";
   const [open, setOpen] = useState(false);
   const gt = useGT();
+  const enabled =
+    useEnvironmentServerConfig(props.environmentId)?.settings.liveVoiceEnabled !== false;
+  if (!enabled && !active) return null;
   return (
     <>
       <ComposerActionButton

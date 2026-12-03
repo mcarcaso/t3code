@@ -5,6 +5,7 @@ import { isMsg, msg, type Msg } from "gt-i18n";
 const isLiveVoiceError = Schema.is(LiveVoiceError);
 
 function serverReason({ reason, engine }: LiveVoiceError): string | Msg {
+  if (reason === "disabled") return msg("Voice mode is off in Settings → Labs.");
   if (reason === "thread-unavailable") return msg("This chat is unavailable.");
   if (engine === undefined) return msg("Voice mode failed. Check the connection and try again.");
   const provider = LIVE_VOICE_ENGINES[engine].name;

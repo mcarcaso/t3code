@@ -160,7 +160,8 @@ export function CloudVoiceConfiguration({
   environment,
   provider,
   active,
-  keyOnly = false,
+  keyOnly,
+  enableLiveVoice,
   close,
 }: {
   environment: Pick<EnvironmentPresentation, "environmentId" | "label" | "serverConfig">;
@@ -168,6 +169,7 @@ export function CloudVoiceConfiguration({
   active: boolean;
   /** Edits only the stored key, leaving this device's dictation destination untouched. */
   keyOnly?: boolean;
+  enableLiveVoice?: true;
   close: () => void;
 }) {
   const gt = useGT();
@@ -247,7 +249,7 @@ export function CloudVoiceConfiguration({
     setBusy(true);
     try {
       const commit = thenEnable ? pendingCloudAudioChoice(destination()) : null;
-      await runEnvironmentSpeech(setCloudSpeechKey(prepared, provider, value));
+      await runEnvironmentSpeech(setCloudSpeechKey(prepared, provider, value, enableLiveVoice));
       refresh();
       commit?.();
       close();
@@ -339,11 +341,13 @@ export function CloudVoiceConfiguration({
           <DialogTitle>
             {remove
               ? gt`Remove the ${{ company }} key?`
-              : managing
-                ? routed
-                  ? gt`Manage OpenRouter dictation`
-                  : gt`Manage ${{ company }} key`
-                : gt`Use ${{ name }} for dictation?`}
+              : enableLiveVoice
+                ? gt`Set up voice mode`
+                : managing
+                  ? routed
+                    ? gt`Manage OpenRouter dictation`
+                    : gt`Manage ${{ company }} key`
+                  : gt`Use ${{ name }} for dictation?`}
           </DialogTitle>
           <DialogDescription>
             {keyOnly
@@ -493,7 +497,7 @@ export function CloudVoiceConfiguration({
               ) : null
             ) : editingKey ? (
               <Button type="submit" form={formId} size="sm" disabled={busy || !credential}>
-                {managing ? gt`Save key` : gt`Save and enable`}
+                {managing && !enableLiveVoice ? gt`Save key` : gt`Save and enable`}
               </Button>
             ) : saved && !managing ? (
               <Button

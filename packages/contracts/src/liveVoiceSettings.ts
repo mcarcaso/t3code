@@ -23,11 +23,13 @@ export type LiveVoicePreferences = typeof LiveVoicePreferences.Type;
 export const DEFAULT_LIVE_VOICE_PREFERENCES = Schema.decodeSync(LiveVoicePreferences)({});
 export const LiveVoiceConfiguration = Schema.Struct({
   configured: Schema.Boolean,
+  enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   preferences: LiveVoicePreferences,
 });
 export type LiveVoiceConfiguration = typeof LiveVoiceConfiguration.Type;
 export const LiveVoiceSettingsInput = Schema.Struct({
-  preferences: LiveVoicePreferences,
+  preferences: Schema.optionalKey(LiveVoicePreferences),
+  enabled: Schema.optionalKey(Schema.Boolean),
 });
 export type LiveVoiceSettingsInput = typeof LiveVoiceSettingsInput.Type;
 

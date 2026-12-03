@@ -2838,6 +2838,7 @@
   "491b8364802e290c": "Spara eller förkasta det föregående röstsamtalet först.",
   "a2cef28fce3fc2b5": "Rösttranskriptionen kunde inte sparas i chatten. Försök spara igen innan du stänger.",
   "38284391cac4c844": "Chattens miljö är frånkopplad.",
+  "c15bb076356d3046": "Röstläget är avstängt i Inställningar → Labs.",
   "f189c0ddf1e0be8c": "Den här chatten är inte tillgänglig.",
   "e646a40214279cc3": "Röstläget misslyckades. Kontrollera anslutningen och försök igen.",
   "9b81afe03bef3f68": [
@@ -15903,6 +15904,7 @@
     " kan debitera den här nyckeln."
   ],
   "822380c2ff0a8309": ["Ta bort nyckeln för ", ["company"], "?"],
+  "f44e7898eff4b284": "Ställ in röstläget",
   "e22c03de4e764460": "Hantera diktering med OpenRouter",
   "4be7d75a16e7a2a4": ["Hantera nyckel för ", ["company"]],
   "1802ae99e5708939": ["Använda ", ["name"], " för diktering?"],
@@ -17330,6 +17332,9 @@
   "b1a798bb4c34a6b4": ["Röstläge · ", ["label"]],
   "87c21bf8b95834b9": "Anslut den här miljön för att konfigurera liveröst.",
   "c56c3a398b9483b9": "Röst",
+  "279dbf3ff59846d2": "Prata med en röstassistent medan din kodagent arbetar.",
+  "26c6641f6c7f8007": "Lägg till en röstleverantör för att aktivera röstläget.",
+  "86e2b95d33827ca8": "Röstinställningar",
   "e6c2c403cc084d22": "Röstassistent",
   "c4561fe2a348cdf7": [["provider"], " · Oberoende av chattens valda agent."],
   "9159e2c4ccbe0af5": "Röstleverantör",

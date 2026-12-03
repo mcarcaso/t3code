@@ -108,13 +108,17 @@ export const layer = Layer.effect(
           ],
         ),
         preferences: value.liveVoicePreferences,
+        enabled: value.liveVoiceEnabled,
       })),
       Effect.mapError(unavailable),
     );
     const updateSettings = Effect.fn("LiveVoice.updateSettings")(function* (
       input: LiveVoiceSettingsInput,
     ) {
-      yield* settings.updateSettings({ liveVoicePreferences: input.preferences });
+      yield* settings.updateSettings({
+        ...(input.preferences !== undefined && { liveVoicePreferences: input.preferences }),
+        ...(input.enabled !== undefined && { liveVoiceEnabled: input.enabled }),
+      });
     }, Effect.mapError(unavailable));
     const readThread = Effect.fn("LiveVoice.readThread")(function* (threadId: ThreadId) {
       return yield* projections.getThread(threadId).pipe(Effect.mapError(threadUnavailable));
@@ -170,8 +174,9 @@ export const layer = Layer.effect(
     });
     const bootstrap = Effect.fn("LiveVoice.bootstrap")(
       function* (threadId: ThreadId, options?: { readonly includeWorkspaceInstructions: boolean }) {
-        const thread = yield* readThread(threadId);
         const current = yield* settings.getSettings.pipe(Effect.mapError(unavailable));
+        if (!current.liveVoiceEnabled) return yield* new LiveVoiceError({ reason: "disabled" });
+        const thread = yield* readThread(threadId);
         const preferences = current.liveVoicePreferences;
         const { engine } = preferences;
         const source = current.cloudSpeechCredentials[LIVE_VOICE_ENGINES[engine].credential];
@@ -349,6 +354,8 @@ export const layer = Layer.effect(
             return yield* unavailable();
           return yield* taskStatus(input.threadId, input.id, existing.value.threadId);
         }
+        if (!(yield* settings.getSettings.pipe(Effect.mapError(unavailable))).liveVoiceEnabled)
+          return yield* new LiveVoiceError({ reason: "disabled" });
         const context = {
           version: 1 as const,
           records: [],

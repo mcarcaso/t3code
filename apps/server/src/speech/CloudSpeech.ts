@@ -113,6 +113,7 @@ export class CloudSpeech extends Context.Service<
     readonly setKey: (
       provider: CloudSpeechProvider,
       key: Redacted.Redacted<string> | SecretReference | null,
+      enableLiveVoice?: true,
     ) => Effect.Effect<void, ServerSettingsError>;
     readonly transcribe: (
       provider: CloudSpeechProvider,
@@ -174,8 +175,10 @@ export const layer = Layer.effect(
     const setKey = Effect.fn("CloudSpeech.setKey")(function* (
       provider: CloudSpeechProvider,
       key: Redacted.Redacted<string> | SecretReference | null,
+      enableLiveVoice?: true,
     ) {
       yield* settings.updateSettings({
+        ...(enableLiveVoice && key !== null && { liveVoiceEnabled: true }),
         cloudSpeechCredentials: {
           [provider]: Redacted.isRedacted(key) ? Redacted.value(key) : (key ?? ""),
         },

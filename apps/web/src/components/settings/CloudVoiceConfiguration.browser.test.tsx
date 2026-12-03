@@ -181,7 +181,7 @@ it("keeps the active provider's grant when editing its key", async () => {
   );
 });
 
-it("saves the shared key from live voice without changing the dictation destination", async () => {
+it("saves the shared key and enables live voice without changing the dictation destination", async () => {
   chooseAudioDestination({ kind: "environment", environmentId: id });
   const grant = window.localStorage.getItem(grantKey);
   const writes: unknown[] = [];
@@ -191,6 +191,7 @@ it("saves the shared key from live voice without changing the dictation destinat
         return Promise.resolve(
           Response.json({
             configured: writes.length > 0,
+            enabled: writes.length > 0,
             preferences: DEFAULT_LIVE_VOICE_PREFERENCES,
           }),
         );
@@ -203,17 +204,16 @@ it("saves the shared key from live voice without changing the dictation destinat
       });
     },
     async (screen) => {
-      await expect.element(screen.getByText("Not set", { exact: true })).toBeVisible();
-      await screen.getByRole("button", { name: "Manage key" }).click();
-      const dialog = page.getByRole("dialog");
+      const toggle = screen.getByRole("switch", { name: "Voice mode" });
+      await expect.element(toggle).toBeDisabled();
+      await screen.getByRole("button", { name: "Set up voice mode" }).click();
+      const dialog = page.getByRole("dialog", { name: "Set up voice mode" });
       await dialog.getByLabelText("OpenAI API key", { exact: true }).fill("live-key");
-      await expect
-        .element(dialog.getByRole("button", { name: "Save and enable" }))
-        .not.toBeInTheDocument();
-      await dialog.getByRole("button", { name: "Save key" }).click();
+      await dialog.getByRole("button", { name: "Save and enable" }).click();
       await expect.element(dialog).not.toBeInTheDocument();
-      await expect.element(screen.getByText("Saved", { exact: true })).toBeVisible();
-      expect(writes).toEqual([{ key: "live-key" }]);
+      await expect.element(toggle).toBeChecked();
+      await expect.element(screen.getByRole("button", { name: "Voice settings" })).toBeVisible();
+      expect(writes).toEqual([{ key: "live-key", enableLiveVoice: true }]);
       expect(window.localStorage.getItem(grantKey)).toBe(grant);
       await expect
         .element(screen.getByRole("combobox", { name: "Transcribe with" }))

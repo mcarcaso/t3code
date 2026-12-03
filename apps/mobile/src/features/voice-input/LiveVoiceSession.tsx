@@ -1,6 +1,7 @@
 import { voiceConversationTimeline } from "@t3tools/client-runtime/live-voice";
-import type { VoiceConversationRecord } from "@t3tools/contracts";
-import { useCallback, useRef, useState, useSyncExternalStore } from "react";
+import { EnvironmentId, type VoiceConversationRecord } from "@t3tools/contracts";
+import { useEffect, useCallback, useRef, useState, useSyncExternalStore } from "react";
+import { useEnvironmentServerConfig } from "../../state/entities";
 import { useFocusEffect } from "@react-navigation/native";
 import { msg, T, useGT, useMessages, Var, type Msg } from "gt-react-native";
 import { Pressable, ScrollView, View, type ScrollViewInstance } from "react-native";
@@ -116,6 +117,13 @@ export function LiveVoiceControls({
     composerVisibility.subscribe,
     composerVisibility.snapshot,
   );
+  const enabled =
+    useEnvironmentServerConfig(session ? EnvironmentId.make(session.environmentId) : null)?.settings
+      .liveVoiceEnabled !== false;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- ends the external audio session when a device disables voice on this environment
+  useEffect(() => {
+    if (!enabled && session) void session.conversation.hangUp();
+  }, [enabled, session]);
   if (!session || !state) return null;
   if (state.phase === "idle" && !state.unsaved) return null;
   if (inlineThreadKey ? inlineThreadKey !== visibleThreadKey : visibleThreadKey !== null)

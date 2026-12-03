@@ -2835,6 +2835,7 @@
   "491b8364802e290c": "Salve ou descarte primeiro a conversa por voz anterior.",
   "a2cef28fce3fc2b5": "Não foi possível salvar a transcrição de voz no chat. Tente salvar novamente antes de fechar.",
   "38284391cac4c844": "O ambiente do chat está desconectado.",
+  "c15bb076356d3046": "O modo de voz está desativado em Configurações → Labs.",
   "f189c0ddf1e0be8c": "Este chat não está disponível.",
   "e646a40214279cc3": "O modo de voz falhou. Verifique a conexão e tente novamente.",
   "9b81afe03bef3f68": [
@@ -16007,6 +16008,7 @@
     " pode gerar cobranças nesta chave."
   ],
   "822380c2ff0a8309": ["Remover a chave da ", ["company"], "?"],
+  "f44e7898eff4b284": "Configurar o modo de voz",
   "e22c03de4e764460": "Gerenciar o ditado do OpenRouter",
   "4be7d75a16e7a2a4": ["Gerenciar a chave da ", ["company"]],
   "1802ae99e5708939": ["Usar ", ["name"], " para ditado?"],
@@ -17453,6 +17455,9 @@
   "b1a798bb4c34a6b4": ["Modo de voz · ", ["label"]],
   "87c21bf8b95834b9": "Conecte este ambiente para configurar a voz ao vivo.",
   "c56c3a398b9483b9": "Voz",
+  "279dbf3ff59846d2": "Converse com um assistente de voz enquanto seu agente de código trabalha.",
+  "26c6641f6c7f8007": "Adicione um provedor de voz para ativar o modo de voz.",
+  "86e2b95d33827ca8": "Configurações de voz",
   "e6c2c403cc084d22": "Assistente de voz",
   "c4561fe2a348cdf7": [["provider"], " · Independente do agente selecionado no chat."],
   "9159e2c4ccbe0af5": "Provedor de voz",

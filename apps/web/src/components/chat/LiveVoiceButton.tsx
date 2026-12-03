@@ -1,3 +1,4 @@
+import { useEnvironment } from "../../state/environments";
 import { useNavigate } from "@tanstack/react-router";
 import { randomUUID } from "../../lib/utils";
 import { useState, useSyncExternalStore } from "react";
@@ -56,6 +57,7 @@ export function LiveVoiceButton({
   const gt = useGT();
   const messages = useMessages();
   const prepared = Option.getOrNull(usePreparedConnection(environmentId));
+  const enabled = useEnvironment(environmentId)?.serverConfig?.settings.liveVoiceEnabled !== false;
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const navigate = useNavigate();
   const { session, state } = useSyncExternalStore(
@@ -110,7 +112,7 @@ export function LiveVoiceButton({
       ? await runEnvironmentSpeech(getLiveVoiceConfiguration(prepared), {
           signal: AbortSignal.timeout(15_000),
         }).then(
-          ({ configured }) => configured,
+          ({ configured, enabled }) => configured && enabled,
           () => {
             setError(gt`Could not load voice configuration. Check the environment connection.`);
             return false;
@@ -152,6 +154,7 @@ export function LiveVoiceButton({
     setPending(null);
     setError(null);
   };
+  if (!enabled && !active) return null;
   return (
     <>
       <button

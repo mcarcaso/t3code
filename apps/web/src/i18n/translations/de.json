@@ -2863,6 +2863,7 @@
   "491b8364802e290c": "Speichere oder verwirf zuerst das vorherige Sprachgespräch.",
   "a2cef28fce3fc2b5": "Das Sprachtranskript konnte nicht im Chat gespeichert werden. Speichere es erneut, bevor du schließt.",
   "38284391cac4c844": "Die Umgebung des Chats ist getrennt.",
+  "c15bb076356d3046": "Der Sprachmodus ist in Einstellungen → Labs ausgeschaltet.",
   "f189c0ddf1e0be8c": "Dieser Chat ist nicht verfügbar.",
   "e646a40214279cc3": "Sprachmodus fehlgeschlagen. Prüfe die Verbindung und versuche es erneut.",
   "9b81afe03bef3f68": [
@@ -16036,6 +16037,7 @@
     " können über diesen Schlüssel abrechnen."
   ],
   "822380c2ff0a8309": [["company"], "-Schlüssel entfernen?"],
+  "f44e7898eff4b284": "Sprachmodus einrichten",
   "e22c03de4e764460": "OpenRouter-Diktat verwalten",
   "4be7d75a16e7a2a4": [["company"], "-Schlüssel verwalten"],
   "1802ae99e5708939": [["name"], " für Diktat verwenden?"],
@@ -17488,6 +17490,9 @@
   "b1a798bb4c34a6b4": ["Sprachmodus · ", ["label"]],
   "87c21bf8b95834b9": "Verbinde diese Umgebung, um Live-Sprache zu konfigurieren.",
   "c56c3a398b9483b9": "Stimme",
+  "279dbf3ff59846d2": "Sprich mit einem Sprachassistenten, während dein Coding-Agent arbeitet.",
+  "26c6641f6c7f8007": "Füge einen Sprachanbieter hinzu, um den Sprachmodus zu aktivieren.",
+  "86e2b95d33827ca8": "Spracheinstellungen",
   "e6c2c403cc084d22": "Sprachassistent",
   "c4561fe2a348cdf7": [["provider"], " · Unabhängig vom ausgewählten Agenten des Chats."],
   "9159e2c4ccbe0af5": "Sprachanbieter",
